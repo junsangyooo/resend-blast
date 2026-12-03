@@ -38,7 +38,7 @@ export function addressOf(value: string): string | null {
   return null;
 }
 
-/** Email local part → auto-generated display name: "junsang.yoo" → "Junsang Yoo". */
+/** Email local part → auto-generated display name: "jane.doe" → "Jane Doe". */
 export function displayNameFromEmail(email: string): string {
   const local = String(email ?? "").split("@")[0] ?? "";
   return local

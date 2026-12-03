@@ -78,7 +78,11 @@ npm run init     # interactive wizard generates brand.config.ts + .env.local
 npm run dev      # http://localhost:3001
 npm test         # vitest
 npm run build    # production build
+npm run ai:smoke # one real AI call — checks the Claude credential
 ```
+
+Deploying to your own server (SSH + systemd + Caddy): copy `deploy.env.example` to `deploy.env`, run
+`scripts/deploy.sh init` for the one-time server setup, then `scripts/deploy.sh` for each deploy.
 
 ---
 
@@ -91,7 +95,9 @@ npm run build    # production build
 | [docs/brand-config.md](docs/brand-config.md) | `brand.config.ts` field reference (identity, design, auth, senders) |
 | [docs/images.md](docs/images.md) | Image pipeline — CID attach vs hosted, storage adapters, R2/S3 setup |
 | [docs/white-label.md](docs/white-label.md) | White-label internals and how to rebrand cleanly |
-| [docs/production.md](docs/production.md) | Production & security notes, pre-deploy checklist |
+| [docs/production.md](docs/production.md) | Production & security notes, pre-deploy checklist, deploy script |
+| [docs/decisions.md](docs/decisions.md) | Confirmed behavior rules and UI copy principles (Korean) |
+| [HANDOFF.md](HANDOFF.md) | Current state and what to build next (Korean) |
 
 ---
 
@@ -109,6 +115,7 @@ npm run build    # production build
 
 ```
 scripts/init/             init wizard (npm run init) — generates src/brand.config.ts + .env.local
+scripts/deploy.sh         deploy / backup / logs to a single SSH host (settings: deploy.env)
 src/app/                  pages + API routes (auth, send, lists, templates, upload, assets …)
 src/components/           UI: send form, AI studio, schedules, tracking, settings …
 src/lib/                  blocks (email renderer), studio editing, scheduler, send runner, AI, lists, senders …
