@@ -19,5 +19,9 @@ data/
 templates/*
 !templates/.gitkeep
 
+# scripts/deploy.sh: per-machine server settings and server data backups (recipient addresses, AI key).
+deploy.env
+backups/
+
 # TS incremental build cache
 tsconfig.tsbuildinfo
