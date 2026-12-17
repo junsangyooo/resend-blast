@@ -1,0 +1,27 @@
+{
+  "name": "@email-blast/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.13",
+    "hono": "^4.13.27",
+    "@email-blast/host": "workspace:*"
+  },
+  "devDependencies": {
+    "@email-blast/api": "workspace:*",
+    "@email-blast/ui": "workspace:*",
+    "@types/node": "^22.10.1",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  }
+}

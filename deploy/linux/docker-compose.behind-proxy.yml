@@ -1,0 +1,13 @@
+# Behind another web server (./install.sh --behind-proxy): read on top of docker-compose.yml when another web
+# server on this machine, such as nginx, already owns ports 80 and 443 and forwards https://DOMAIN to the app.
+# install.sh lists this file in COMPOSE_FILE in .env, so every "docker compose" command in this folder uses it.
+services:
+  app:
+    # This machine only. Keep 127.0.0.1: the app takes the visitor address from X-Forwarded-For
+    # (TRUST_PROXY=1), so a port reachable from outside would let anyone send a made-up address.
+    ports:
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+
+  caddy:
+    # Not started in this mode: only a profile nobody enables brings it up.
+    profiles: ["caddy"]

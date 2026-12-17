@@ -1,0 +1,27 @@
+{
+  "name": "@email-blast/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --local --port 8787",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "build": "wrangler deploy --dry-run --outdir dist",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "types": "wrangler types --env-file /dev/null"
+  },
+  "dependencies": {
+    "@email-blast/ai": "workspace:*",
+    "@email-blast/api": "workspace:*",
+    "@email-blast/core": "workspace:*",
+    "hono": "^4.13.27"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.12.1",
+    "@types/node": "^22.10.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.175.0"
+  }
+}

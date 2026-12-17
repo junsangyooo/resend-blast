@@ -1,0 +1,25 @@
+{
+  "name": "@email-blast/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "dist-electron/main.cjs",
+  "scripts": {
+    "build:main": "node scripts/build-main.mjs",
+    "dev": "node scripts/dev.mjs",
+    "start": "pnpm build:main && electron .",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --passWithNoTests",
+    "build:icon": "node scripts/build-icon.mjs"
+  },
+  "devDependencies": {
+    "@email-blast/host": "workspace:*",
+    "@email-blast/ui": "workspace:*",
+    "@types/node": "^22.10.1",
+    "electron": "^45.7.0",
+    "electron-builder": "~26.18.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  }
+}

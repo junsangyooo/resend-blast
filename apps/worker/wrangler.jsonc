@@ -1,0 +1,24 @@
+{
+  // Deployed into the customer's own Cloudflare account by the app's first-run setup (REST API).
+  // IDs below are placeholders for local development; setup writes the real ones.
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "email-blast",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "email-blast",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [{ "binding": "RAW", "bucket_name": "email-blast-raw" }],
+  // Cloudflare Email Sending. Domains must be onboarded (setup does it per domain).
+  "send_email": [{ "name": "EMAIL" }],
+  // Sending every minute; briefing and alert checks every five minutes (src/cron.ts).
+  "triggers": { "crons": ["* * * * *", "*/5 * * * *"] },
+  "vars": { "APP_VERSION": "0.0.0" },
+  "observability": { "enabled": true }
+}

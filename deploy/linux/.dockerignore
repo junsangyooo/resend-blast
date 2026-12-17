@@ -1,0 +1,4 @@
+# Build context of the release folder: only the Dockerfile and the prebuilt app (never .env or backups).
+*
+!Dockerfile
+!app

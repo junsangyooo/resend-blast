@@ -1,0 +1,28 @@
+{
+  "name": "@email-blast/host",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./test/memory-store.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@email-blast/agent": "workspace:*",
+    "@email-blast/ai": "workspace:*",
+    "@email-blast/api": "workspace:*",
+    "@email-blast/cloudflare": "workspace:*",
+    "@email-blast/core": "workspace:*",
+    "hono": "^4.13.27"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  }
+}

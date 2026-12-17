@@ -1,0 +1,36 @@
+{
+  "name": "@email-blast/ui",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5173 --strictPort",
+    "build": "vite build",
+    "preview": "vite preview --port 5174",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@email-blast/api": "workspace:*",
+    "@email-blast/core": "workspace:*",
+    "@fontsource/ibm-plex-sans-kr": "^5.3.1",
+    "@fontsource/roboto": "^5.3.1",
+    "@fontsource/roboto-mono": "^5.3.1",
+    "lucide-react": "^1.93.0",
+    "postal-mime": "^2.7.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^7.18.8"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.0.0",
+    "happy-dom": "^21.0.4",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vite": "^8.0.0",
+    "vitest": "^4.1.12"
+  }
+}

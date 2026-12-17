@@ -1,27 +1,24 @@
 node_modules/
-.next/
+.env
 .env.local
 .env*.local
 *.log
 .DS_Store
 .superpowers/
 
-# src/brand.config.ts is generated per-deploy by `npm run init` (template: scripts/init/brand.config.template.ts).
-src/brand.config.ts
-
-# init wizard writes timestamped backups of secret/brand files before overwriting — never commit them.
-src/brand.config.ts.bak.*
-.env.local.bak.*
-
-# Operational data (recipient lists, send logs with addresses, suppression list, AI key, user-made
-# emails) never goes into git. Back it up separately — see docs/production.md "Data backup".
+# App data never goes into git: the Linux server's default DATA_DIR (apps/server/data: keys, sessions) and
+# deploy/linux/backup.sh archives.
 data/
-templates/*
-!templates/.gitkeep
-
-# scripts/deploy.sh: per-machine server settings and server data backups (recipient addresses, AI key).
-deploy.env
 backups/
 
-# TS incremental build cache
-tsconfig.tsbuildinfo
+# email-blast workspace
+dist/
+out/
+release/
+/build/
+.wrangler/
+.dev.vars
+*.tsbuildinfo
+apps/desktop/dist-electron/
+playwright-report/
+test-results/

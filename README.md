@@ -1,134 +1,96 @@
-# Resend Blast
+# Email Blast
 
-A **white-label bulk email tool**. Non-developers build on-brand emails without writing HTML, send
-them to many recipients through [Resend](https://resend.com), and track delivery — for event
-invitations, reminders, newsletters, customer announcements, and more.
+Mail for your own domains on your own Cloudflare account. Every `*@yourdomain` address lands in one inbox,
+you reply from the address the mail came to, and bulk sends go out through Cloudflare Email Sending (with
+caps and warnings) or through Resend when you connect it. Several domains in one Cloudflare account are
+just one more filter in the same app.
 
-Stand up your own branded instance by editing **two files** — `brand.config.ts` (public brand) and
-`.env.local` (secret keys). No code changes required.
+Nothing goes through a server we run: mail lives in your Cloudflare account (Email Routing → Worker → D1 + R2),
+and keys stay on your computer or your server.
 
----
+## What it does
 
-## Requirements
-
-This project is a **sending tool built on Resend**. Two things are mandatory and define its scope:
-
-| Requirement | Why it's required |
+| Area | What |
 |---|---|
-| **A Resend account** | All email is sent through Resend. [Sign up free →](https://resend.com) |
-| **A domain you own** | Resend only sends from a domain you verify (DKIM). Any registrar works. |
-| Node.js ≥ 18.17 | Runtime. |
+| Receiving | Catch-all per domain, one inbox in arrival order, threads, labels, archive/trash/restore, search and filters, attachments, remote images blocked until allowed |
+| Sending | Reply and new mail from any address of a connected domain; bulk sends to lists with templates, scheduling, suppressions and unsubscribe links; notice/ad purpose (ads only through Resend) |
+| Limits | Your own daily cap on top of Cloudflare's limits; pinned warnings when a limit, storage or a connection needs attention |
+| AI (optional) | Mail and reply drafts, daily briefing, an in-app chat with tools; through an API key (Anthropic, OpenAI) or a local CLI (Claude Code, Codex) |
+| Notifications (optional) | Discord and Telegram: new mail, alerts, and approve/reject buttons for drafts waiting for approval |
+| Agents | Scoped tokens for a CLI and an MCP server (`read`, `draft`, `send`, `lists`); sends by agents can require approval |
 
-> **Scope / limitation.** You **cannot** send from a domainless address like `you@gmail.com` — Resend
-> requires a verified domain you control. A Gmail address can still be a *recipient*, a *Reply-To*, or
-> the app's *operator/admin* login, but not the sending address. See [`docs/resend.md`](docs/resend.md).
+## Install
 
-Optional, depending on configuration: object storage (only for `hosted` image delivery at scale), and
-a Google Cloud OAuth client (only for Google login mode). Neither is needed for the defaults.
-
----
-
-## Key features
-
-- **AI Studio** — Describe the email in chat (attach images too); Claude drafts it from on-brand blocks.
-  Edit text right in the preview, swap links/images from a bottom bar, see the matching HTML in a code view,
-  undo per block or per AI step. Colors, fonts, and spacing are locked by the design system. Claude key in
-  **Settings → AI** (or `.env.local`, or the server's Claude CLI login). HTML upload is supported too.
-- **Scheduled sends** — Schedule in a fixed time zone (default KST); content and recipients are frozen at
-  scheduling time, with a management tab for upcoming and past schedules.
-- **Already-received check** — Before sending, see who already got this email (or an older version, or is in
-  another schedule) and send to everyone or only to new people.
-- **Personalization** — `{{name}}` `{{firstName}}` `{{name|default}}` `{{email}}` substituted per
-  recipient in both body and subject. Preview and live send share identical logic.
-- **Recipient lists** — Import from CSV/Excel or paste free text. Combine lists, exclude lists, add ad-hoc
-  recipients and save them as a list.
-- **Send + live tracking** — One-to-one delivery with per-message progress over an NDJSON stream;
-  sending continues even if the client disconnects. Per-recipient status (delivered/opened/bounced…).
-- **Compliance built in** — Signed unsubscribe links, an auto-applied suppression list, and a
-  compliance footer (sender name, postal address, one-click unsubscribe headers).
-- **Two auth modes** — One line in `brand.config`: **password** (single gate, zero dependencies) or
-  **Google** Workspace login.
-- **Flexible image delivery** — Inline **CID attachments** (no hosting) or **hosted URLs**, with
-  pluggable storage (local disk and Azure built in; R2/S3 via a small adapter — recipe in docs/images.md).
-- **No database** — State lives in files (`data/`, `templates/`), keeping operations lightweight.
-
----
-
-## What you can customize (no code changes)
-
-| What | Where |
+| Platform | Guide |
 |---|---|
-| Company name, app title, domains, website | `brand.config.ts` |
-| Design colors (unified email + app palette) | `brand.config.ts` → design tokens |
-| Logos, social icons, links | `brand.config.ts` |
-| Sender (From), default Reply-To, compliance footer | `brand.config.ts` |
-| Login method (password ↔ Google) | `brand.config.ts` → `auth.mode` |
-| Image storage backend | `brand.config.ts` → `assets.provider` |
-| Image delivery (attachment ↔ hosted) | `brand.config.ts` → `assets.delivery` |
-| All secret keys | `.env.local` |
+| macOS 13+ (Apple silicon, Intel) | [docs/install/macos.md](docs/install/macos.md) |
+| Windows 10/11 (x64, Arm64) | [docs/install/windows.md](docs/install/windows.md) |
+| Linux server, web app on a subdomain (Docker) | [docs/install/linux-server.md](docs/install/linux-server.md) |
 
----
+Installers are built from source (`pnpm release:mac`, `release:win`, `release:linux`); they are not signed.
+The first run of the app walks through connecting Cloudflare, receiving, sending, notifications and AI.
 
-## Quick start
+You need: a Cloudflare account whose DNS serves your domain, a payment method on that account (R2's free
+tier asks for one), and for sending to anyone, Workers Paid or a Resend account.
+
+## Develop
+
+Node 22+ and pnpm 10 (`corepack pnpm@10.34.10 …` works without installing pnpm).
 
 ```bash
-git clone <your-repo-url> && cd resend-blast
-npm install
-npm run init     # interactive wizard generates brand.config.ts + .env.local
-npm run dev      # http://localhost:3001
-npm test         # vitest
-npm run build    # production build
-npm run ai:smoke # one real AI call — checks the Claude credential
+pnpm install
+pnpm typecheck && pnpm test
+pnpm --filter @email-blast/ui build
+
+# Worker on http://localhost:8787 with local D1/R2
+cp apps/worker/.dev.vars.example apps/worker/.dev.vars
+pnpm --filter @email-blast/worker db:migrate:local
+pnpm --filter @email-blast/worker exec wrangler d1 execute DB --local --file scripts/dev-device.sql   # token "dev-token"
+pnpm dev:worker
+node apps/worker/scripts/seed-local.mjs      # fictional sample mail (reserved example domains)
+
+# Screens against the local Worker
+pnpm dev:ui                                  # http://localhost:5173
+pnpm dev:desktop                             # Electron on the Vite dev server
+
+# Linux web app against the local Worker
+WORKER_URL=http://localhost:8787 WORKER_TOKEN=dev-token ACCESS_PASSWORD=choose-one-12+ \
+  SECURE_COOKIES=0 PORT=3100 pnpm dev:server
 ```
 
-Deploying to your own server (SSH + systemd + Caddy): copy `deploy.env.example` to `deploy.env`, run
-`scripts/deploy.sh init` for the one-time server setup, then `scripts/deploy.sh` for each deploy.
+Simulated incoming mail: `POST http://localhost:8787/cdn-cgi/handler/email?from=…&to=…` with the raw message
+as the body. Screens with fake Cloudflare/Resend answers (setup, settings): `apps/server/scripts/preview-setup.ts`.
 
----
-
-## Documentation
-
-| Guide | What it covers |
-|---|---|
-| **[docs/setup.md](docs/setup.md)** | Start here — end-to-end setup flow and checklist |
-| [docs/resend.md](docs/resend.md) | Resend account, API key, **domain verification (SPF/DKIM)**, replies, webhooks |
-| [docs/brand-config.md](docs/brand-config.md) | `brand.config.ts` field reference (identity, design, auth, senders) |
-| [docs/images.md](docs/images.md) | Image pipeline — CID attach vs hosted, storage adapters, R2/S3 setup |
-| [docs/white-label.md](docs/white-label.md) | White-label internals and how to rebrand cleanly |
-| [docs/production.md](docs/production.md) | Production & security notes, pre-deploy checklist, deploy script |
-| [docs/decisions.md](docs/decisions.md) | Confirmed behavior rules and UI copy principles (Korean) |
-| [HANDOFF.md](HANDOFF.md) | Current state and what to build next (Korean) |
-
----
-
-## Stack
-
-- **Next.js 14 (App Router) · React 18 · TypeScript · Tailwind**
-- Sending: **Resend** SDK
-- Images: storage-adapter abstraction (local disk default, Azure built in; R2/S3 adapter recipe in docs/images.md)
-- Auth: password gate or Google OAuth + HS256 JWT session cookie
-- Storage: file-based (`data/`, `templates/`) — no database
-
----
-
-## Project structure
+## Layout
 
 ```
-scripts/init/             init wizard (npm run init) — generates src/brand.config.ts + .env.local
-scripts/deploy.sh         deploy / backup / logs to a single SSH host (settings: deploy.env)
-src/app/                  pages + API routes (auth, send, lists, templates, upload, assets …)
-src/components/           UI: send form, AI studio, schedules, tracking, settings …
-src/lib/                  blocks (email renderer), studio editing, scheduler, send runner, AI, lists, senders …
-src/brand.config.ts       white-label config (generated by npm run init)
-templates/                generated emails (HTML + block spec) — operational data, not in git
-data/                     lists, send logs, senders, admins, suppression, AI key — not in git
-docs/                     user guide, setup, resend, brand-config, images, white-label, production
+packages/
+  api/         Contract: types per feature, typed clients, shared limits and validators
+  core/        Pure logic: email blocks, personalization, imports, suppression, unsubscribe, scheduling
+  ai/          AI provider kit (generated/ is never edited by hand) and our AI tasks
+  cloudflare/  Cloudflare REST client for setup and domains
+  host/        One Hono app for desktop and server: /api proxy, setup, keys, connections, AI
+  agent/       CLI and MCP server for agents
+  ui/          React screens; the same build runs in the desktop app and the web app
+apps/
+  worker/      Cloudflare Worker: email(), /api, webhooks, cron
+  desktop/     Electron shell for macOS and Windows
+  server/      Node server for Linux: password sign-in, then the host
+deploy/linux/  Docker Compose, Caddy, install/update/backup scripts
 ```
 
----
+How the parts talk: [docs/architecture.md](docs/architecture.md).
 
-## Notes
+## Security model
 
-For internal/personal use. Before sending to external recipients you **must** set
-`SENDER_POSTAL_ADDRESS` and verify your sending domain (SPF/DKIM) — otherwise mail may be spam-foldered
-or violate anti-spam law. See [docs/setup.md](docs/setup.md) and [docs/resend.md](docs/resend.md).
+- The Worker stores only SHA-256 hashes of bearer tokens: one device token per installed app (revocable from
+  another device) and scoped agent tokens. Agents cannot hold admin rights.
+- Screens never see a token or key. The desktop app keeps secrets in the OS keychain (Electron `safeStorage`);
+  the Linux server keeps them in a 0600 file and the browser holds only a session cookie.
+- Webhooks are verified: Resend (svix HMAC), Telegram (secret header), Discord (Ed25519, approver ID).
+- Mail HTML renders in a sandboxed `srcdoc` iframe without scripts; remote images stay blocked until allowed.
+- No feature evades Cloudflare or Resend sending limits.
+
+## License
+
+Not decided yet.

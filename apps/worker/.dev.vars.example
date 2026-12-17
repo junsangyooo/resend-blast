@@ -1,0 +1,12 @@
+# Local development only (wrangler dev). In the customer's account setup writes these as Worker secrets.
+# The app's own token is a device row in api_tokens: see the "Local Worker" part of README.md.
+# Signs unsubscribe links (any long random string).
+UNSUBSCRIBE_SECRET=
+# Optional connections
+RESEND_API_KEY=
+RESEND_WEBHOOK_SECRET=
+AI_API_KEY=
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_WEBHOOK_SECRET=
+DISCORD_BOT_TOKEN=
+DISCORD_PUBLIC_KEY=

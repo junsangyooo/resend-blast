@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Email Blast app icon (placeholder). Rendered to PNG at build time by scripts/build-icon.mjs. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7474f6"/>
+      <stop offset="1" stop-color="#4747d6"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <g stroke="#ffffff" stroke-width="34" stroke-linecap="round" opacity="0.85">
+    <line x1="204" y1="436" x2="262" y2="436"/>
+    <line x1="168" y1="516" x2="262" y2="516"/>
+    <line x1="204" y1="596" x2="262" y2="596"/>
+  </g>
+  <rect x="312" y="352" width="472" height="328" rx="44" fill="#ffffff"/>
+  <path d="M352 396 L548 540 L744 396" fill="none" stroke="#4747d6" stroke-width="34"
+        stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

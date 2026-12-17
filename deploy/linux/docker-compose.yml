@@ -1,0 +1,52 @@
+# Email Blast web app on a Linux server: the app container (no published port) behind Caddy, which serves
+# HTTPS on 80/443 and gets the certificate itself. Run ./install.sh once; it writes .env next to this file.
+# When another web server already uses 80/443, ./install.sh --behind-proxy adds docker-compose.behind-proxy.yml
+# (no Caddy, the app on 127.0.0.1 for that server to forward to).
+# App data (Cloudflare connection, keys, settings) lives in the "data" volume: ./backup.sh saves it.
+name: email-blast
+
+services:
+  app:
+    build:
+      context: .
+      args:
+        APP_FROM: prebuilt
+    image: email-blast-server
+    init: true
+    restart: unless-stopped
+    env_file: .env
+    # Fixed wiring (Caddy → app:3000, data volume at /data), whatever .env says.
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3000"
+      DATA_DIR: /data
+      # Only Caddy (or, behind another web server, that server via 127.0.0.1) reaches the app; it sets
+      # X-Forwarded-For to the real client address.
+      TRUST_PROXY: "1"
+      # The address visitors open: requests that change something must come from a page on it.
+      PUBLIC_ORIGIN: https://${DOMAIN:?DOMAIN is not set - run ./install.sh}
+    volumes:
+      - data:/data
+    expose:
+      - "3000"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN is not set - run ./install.sh}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  data:
+  caddy_data:
+  caddy_config:

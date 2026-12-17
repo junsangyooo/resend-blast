@@ -1,0 +1,18 @@
+# Build context of apps/server/Dockerfile from the repository root: only what the "source" stage needs.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!scripts
+!packages
+!apps/desktop/package.json
+!apps/server
+!apps/worker
+**/node_modules
+**/dist
+**/.wrangler
+**/.dev.vars
+**/.env*
+**/*.tsbuildinfo
+**/.DS_Store

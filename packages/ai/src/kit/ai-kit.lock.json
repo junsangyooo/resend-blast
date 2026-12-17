@@ -1,0 +1,45 @@
+{
+  "kit": "ai-api-request",
+  "commit": "e4b72506ab15e98348dc746fc7c96433ce760a26",
+  "dirty": false,
+  "exported_at": "2026-12-17",
+  "providers": [
+    "anthropic",
+    "openai"
+  ],
+  "protocols": [
+    "anthropic-messages",
+    "openai-chat",
+    "openai-responses"
+  ],
+  "cli": [
+    "claude-code",
+    "codex"
+  ],
+  "files": {
+    "core/catalog.ts": "c4e531fcba7002c6",
+    "core/errors.ts": "a2bd59bd6147ded4",
+    "core/http.ts": "f5e165dea2f38a1f",
+    "core/merge.ts": "f774e1234026302d",
+    "core/sse.ts": "ebb4d69b307edbe2",
+    "core/types.ts": "c1cf3006366b7c21",
+    "protocols/chat/anthropic-messages.ts": "ec676948a9875ac2",
+    "protocols/chat/openai-chat.ts": "bea9a0a7ed1cfbfe",
+    "protocols/chat/openai-responses.ts": "06d3ac324c7b9805",
+    "request.ts": "0a906fa972065738",
+    "describe.ts": "553d80c07974b8be",
+    "onboarding.ts": "3b2656d95ecdb646",
+    "index.ts": "7ff497497f5aa434",
+    "login.ts": "cc19759f2a238c5a",
+    "login-callback.ts": "a3da7e59381d1008",
+    "cli.ts": "7dbbc7df8757298a",
+    "cli/run.ts": "45164c4caee934f0",
+    "cli/claude-code.ts": "8a8da969ec00c95d",
+    "cli/codex.ts": "2d5973979f86999d",
+    "generated/cli-adapters.ts": "98c8b3e9000a9b16",
+    "generated/catalog.ts": "da44f3bf62c17e84",
+    "generated/settings.ts": "35b052af6c4f7b22",
+    "generated/adapters.ts": "b59cebd2e007cf09",
+    "README.md": "4d7313b42fdc9c3b"
+  }
+}

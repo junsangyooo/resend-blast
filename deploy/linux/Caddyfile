@@ -1,0 +1,8 @@
+# One site, named by DOMAIN in .env. Caddy gets and renews its HTTPS certificate automatically: the A record
+# must point at this server with Cloudflare proxy off (DNS only), and ports 80 and 443 must be open.
+{$DOMAIN} {
+	encode zstd gzip
+	# Caddy replaces any X-Forwarded-For a visitor sends with the real client address; the app
+	# rate-limits sign-ins by it (TRUST_PROXY=1 in docker-compose.yml).
+	reverse_proxy app:3000
+}

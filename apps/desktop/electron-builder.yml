@@ -1,0 +1,86 @@
+# electron-builder 26.18.x (pinned ~26.18.1; v27 renames several keys). Run through the root scripts:
+#   pnpm release:mac | release:win   (scripts/release.mjs builds the UI, resources, main bundle and icon first)
+# scripts/release.mjs also sets: extraMetadata.version (root package.json), electronVersion (installed electron),
+# directories.output (release/macos, release/windows).
+appId: dev.emailblast.app
+productName: Email Blast
+
+# The packaged package.json: a plain name keeps install folders clean; productName sets app.name, so userData is
+# ".../Email Blast" (development keeps "@email-blast/desktop" and never touches the installed app's data).
+extraMetadata:
+  name: email-blast
+  productName: Email Blast
+  description: Email Blast desktop app
+  author: Email Blast contributors
+
+# Main process: one esbuild bundle (host and all its dependencies inside). No runtime dependencies are declared,
+# so nothing from node_modules is copied and nothing native needs rebuilding.
+files:
+  - dist-electron/main.cjs
+asar: true
+# Electron fuses, flipped in the packaged binary: no NODE_OPTIONS or --inspect, app code only from the checked
+# app.asar. RunAsNode stays on: agent installs and the chat's local CLI mode start our MCP server with this binary
+# as Node (ELECTRON_RUN_AS_NODE=1, packages/host/src/agent-mcp.ts).
+electronFuses:
+  runAsNode: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+  enableEmbeddedAsarIntegrityValidation: true
+  # The UI loads over app://, never file://.
+  grantFileProtocolExtraPrivileges: false
+npmRebuild: false
+nodeGypRebuild: false
+buildDependenciesFromSource: false
+publish: null
+
+# Read at runtime through process.resourcesPath (see src/main.ts).
+extraResources:
+  - from: ../../packages/ui/dist
+    to: ui
+  - from: ../../build/resources/worker
+    to: worker
+  - from: ../../build/resources/migrations
+    to: migrations
+  - from: ../../build/resources/agent
+    to: agent
+
+mac:
+  icon: ../../build/icons/icon.png
+  category: public.app-category.productivity
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+  # Ad-hoc signature: Apple silicon refuses unsigned code, and a modified-but-unsigned bundle looks "damaged".
+  # Not notarized: first launch needs System Settings → Privacy & Security → Open Anyway (docs/install/macos.md).
+  identity: '-'
+  hardenedRuntime: false
+  notarize: false
+  minimumSystemVersion: '13.0'
+  artifactName: email-blast-${version}-mac-${arch}.${ext}
+dmg:
+  sign: false
+  writeUpdateInfo: false
+
+# Unsigned: no certificate is configured, so signing is skipped (SmartScreen: docs/install/windows.md).
+win:
+  icon: ../../build/icons/icon.png
+  # One installer with both architectures; it installs the one that matches the PC.
+  target:
+    - target: nsis
+      arch: [x64, arm64]
+nsis:
+  # One click, per user (%LOCALAPPDATA%\Programs), no administrator prompt; opens the app when done.
+  oneClick: true
+  perMachine: false
+  runAfterFinish: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Email Blast
+  deleteAppDataOnUninstall: false
+  differentialPackage: false
+  artifactName: email-blast-${version}-win-setup.${ext}
+
+toolsets:
+  # NSIS 3.12 bundle: native macOS arm64/x64 makensis (no Wine, no Rosetta), newer than the legacy 3.0.4.
+  nsis: 1.2.1
