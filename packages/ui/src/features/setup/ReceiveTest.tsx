@@ -111,6 +111,7 @@ export function ReceiveTest({ zoneId, domain, onArrived, fresh = false }: { zone
             <Spinner />
             {t('setup.test.waiting')}
           </span>
+          <span className="text-caption text-text-muted">{t('setup.test.notArrived')}</span>
           {pollError ? (
             <StatusLine tone="warning">
               {t('setup.test.pollFailed')} · {t(errorKey(pollError))}

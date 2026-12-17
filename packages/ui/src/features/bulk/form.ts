@@ -3,7 +3,7 @@ import { kstInputToDate, toKstParts, zoneOffsetMinutes } from '@email-blast/core
 import { isValidEmail, parseRecipientGrid } from '@email-blast/core/recipients';
 import { validateScheduleTime } from '@email-blast/core/schedule-rules';
 
-/** The bulk send screen's inputs, section by section (1 이메일 · 2 받는 사람 · 3 발신 · 4 확인 · 5 발송 시점). */
+/** The bulk send screen's inputs, section by section (1 이메일 · 2 받는 사람 · 3 보낸 사람 · 4 확인 · 5 발송 시점). */
 export interface BulkForm {
   templateId: string;
   /** Mail type (section 4): a required choice, '' until the person picks one. */

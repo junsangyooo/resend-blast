@@ -4,7 +4,7 @@ import type { SenderOption } from '@email-blast/api';
 import { CRON_PERIODIC } from '@email-blast/core/crons';
 import { runScheduled } from '../src/cron';
 import { patchSettings } from '../src/lib/settings';
-import { canSendFrom, checkSender, RESEND_RECHECK_MS } from '../src/services/sender';
+import { canSendFrom, checkSender, listResendDomains, RESEND_RECHECK_MS } from '../src/services/sender';
 import { api } from './helpers';
 
 const KEY = 're_testkey_example_000';
@@ -24,7 +24,13 @@ function stubResend() {
       calls.push({ url, auth: new Headers(init?.headers).get('authorization') });
       if (state.listed instanceof Error) throw state.listed;
       if (typeof state.listed === 'number') return new Response('{}', { status: state.listed });
-      return Response.json({ object: 'list', data: state.listed.map((d, i) => ({ id: `d${i}`, ...d })) });
+      // Paged like the API: `limit` required (1–100), `after` = the last id of the page before.
+      const q = new URL(url).searchParams;
+      const limit = Number(q.get('limit'));
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) return Response.json({ name: 'validation_error' }, { status: 422 });
+      const all = state.listed.map((d, i) => ({ id: `d${i}`, ...d }));
+      const from = q.get('after') ? all.findIndex((d) => d.id === q.get('after')) + 1 : 0;
+      return Response.json({ object: 'list', has_more: from + limit < all.length, data: all.slice(from, from + limit) });
     }),
   );
   return { state, calls };
@@ -139,6 +145,13 @@ describe('re-checking domains Resend has not verified yet', () => {
     expect(resend.calls).toHaveLength(1);
   });
 
+  it('reads every page of the Resend list: a domain past the first 100 is found', async () => {
+    resend.state.listed = [...Array.from({ length: 150 }, (_, i) => ({ name: `d${i}.example.org`, status: 'pending' })), { name: 'example.com', status: 'verified' }];
+    await cron(T0);
+    expect(await state()).toBe('verified');
+    expect(resend.calls.map((c) => c.url)).toEqual(['https://api.resend.com/domains?limit=100', 'https://api.resend.com/domains?limit=100&after=d99']);
+  });
+
   it('still pending: unverified, and asked again only after an hour (cron runs every 5 minutes)', async () => {
     resend.state.listed = [{ name: 'example.com', status: 'pending' }];
     await cron(T0);
@@ -194,5 +207,37 @@ describe('re-checking domains Resend has not verified yet', () => {
     await cron(at(60_000));
     await senders();
     expect(resend.calls).toHaveLength(1);
+  });
+});
+
+/** Resend's refusals of the domain list: only the key's own errors (resend.com/docs/api-reference/errors) blame the key. */
+describe('listResendDomains refusals', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const refusedWith = async (status: number, name: string, message: string) => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ statusCode: status, name, message }, { status })));
+    return listResendDomains('re_example_key_000', 1000);
+  };
+
+  it('the key: 401, an invalid or inactive key, a suspended one, missing scopes', async () => {
+    for (const [status, name, message] of [
+      [401, 'missing_api_key', 'Missing API Key'],
+      [401, 'restricted_api_key', 'This API key is restricted to only send emails.'],
+      [400, 'validation_error', 'API key is invalid'],
+      [403, 'restricted_api_key', 'API key is not active'],
+      [403, 'suspended_api_key', 'This API key is suspended'],
+      [403, 'invalid_permission', 'Access token is missing required scopes.'],
+    ] as const) {
+      expect(await refusedWith(status, name, message), `${status} ${name}`).toEqual({ ok: false, status, keyError: true });
+    }
+  });
+
+  it('anything else is not the key', async () => {
+    for (const [status, name, message] of [
+      [400, 'validation_error', 'An error was found with one or more fields in the request.'],
+      [403, 'validation_error', 'You have reached the inboxes included in your plan.'],
+      [422, 'invalid_parameter', 'The `limit` must be between 1 and 100.'],
+    ] as const) {
+      expect(await refusedWith(status, name, message), `${status} ${name}`).toEqual({ ok: false, status, keyError: false });
+    }
   });
 });

@@ -4,12 +4,22 @@
  */
 import { CLI_PROVIDER, type CliId, type CliStatusView } from '@email-blast/api';
 import { cliChat, cliStatus } from './kit/cli.ts';
+import { catalog } from './kit/generated/catalog.ts';
 import { AiTaskError, toAiTaskError } from './tasks/errors.ts';
 import type { AiRunner } from './tasks/runner.ts';
 
 /** The host's in-app chat streams a CLI run itself (with our MCP server attached through extra_args). */
 export { cliStream, type CliEvent, type CliRequest } from './kit/cli.ts';
 
+
+/** Each CLI's executable name (the host finds where it is installed). */
+export const CLI_COMMAND = { 'claude-code': catalog.cli['claude-code']!.command, codex: catalog.cli.codex!.command } as const satisfies Record<CliId, string>;
+
+/** Not found in any directory the host searches: answered without running anything. */
+export const cliMissingView = (id: CliId): CliStatusView => ({ id, installed: false, signedIn: null, version: null, problem: 'cli_missing' });
+
+/** Windows, npm install only (a .cmd shim, never run): reinstall with the official installer. */
+export const cliShimView = (id: CliId): CliStatusView => ({ id, installed: true, signedIn: null, version: null, problem: 'cli_npm_shim' });
 
 export interface CliTarget {
   id: CliId;
@@ -56,7 +66,13 @@ export function cliRunner(target: CliTarget): AiRunner {
 
 /** Installed and signed in? Runs only `--version` and the CLI's own status command: no model call, no cost. */
 export async function cliStatusView(id: CliId, opts: { command?: string } = {}): Promise<CliStatusView> {
-  const s = await cliStatus(id, opts);
+  let s;
+  try {
+    s = await cliStatus(id, opts);
+  } catch {
+    // spawn can throw before the process exists (Windows EINVAL for a .cmd, a bad path): a status, not a failed list.
+    return { id, installed: true, signedIn: null, version: null, problem: 'cli_check_failed' };
+  }
   const signedIn = s.installed ? (s.logged_in ?? null) : null;
   return {
     id,

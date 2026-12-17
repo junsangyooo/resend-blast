@@ -26,7 +26,8 @@ describe('GET /host/domains', () => {
       { zoneId: 'zone1', name: 'example.com', state: 'active', cfSending: 'none', resendStatus: 'none', copyTo: [], copyFrom: [], moved: [] },
       { zoneId: 'zone2', name: 'example.net', state: 'available' },
       { zoneId: 'zone3', name: 'example.org', state: 'other_mail' },
-      { zoneId: 'zone4', name: 'shop.example', state: 'dns_outside' },
+      // Not active yet: the zone's own name servers, for the registrar steps.
+      { zoneId: 'zone4', name: 'shop.example', state: 'dns_outside', nameServers: ['ada.ns.cloudflare.com', 'bob.ns.cloudflare.com'] },
       { zoneId: null, name: 'mail.other.example', state: 'out_of_scope' },
     ]);
   });

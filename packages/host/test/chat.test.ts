@@ -230,7 +230,7 @@ describe('POST /host/chat — API key mode', () => {
   });
 });
 
-// ── Local CLI mode: a fake `claude` on PATH that really talks to our MCP server ──
+// ── Local CLI mode: a fake `claude` in the CLI folders that really talks to our MCP server ──
 
 const FAKE_CLAUDE = String.raw`#!/usr/bin/env node
 const { spawn } = require('node:child_process');
@@ -274,27 +274,23 @@ process.stdin.on('end', () => {
 `;
 
 describe('POST /host/chat — local CLI mode', () => {
-  const savedPath = process.env.PATH;
   let cliAgentDir: string;
+  let bin: string;
 
   beforeAll(async () => {
     // The real MCP bundle, built the way the desktop ships it.
     const agentPkg = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'agent');
     execFileSync(process.execPath, [join(agentPkg, 'scripts', 'build.mjs')], { stdio: 'ignore' });
     cliAgentDir = join(agentPkg, 'dist');
-    const bin = await mkdtemp(join(tmpdir(), 'eb-fake-cli-'));
+    bin = await mkdtemp(join(tmpdir(), 'eb-fake-cli-'));
     await writeFile(join(bin, 'claude'), FAKE_CLAUDE);
     await chmod(join(bin, 'claude'), 0o755);
-    process.env.PATH = `${bin}:${savedPath}`;
   }, 60_000);
-  afterAll(() => {
-    process.env.PATH = savedPath;
-  });
 
   it('attaches our MCP server with a run-scoped token, shows tool and approval cards, revokes the token', async () => {
     worker.approvals.length = 0;
     const before = new Set((await readdir(tmpdir())).filter((f) => f.startsWith('email-blast-chat-')));
-    const a = createHostApp(hostDeps(worker, { agentDir: cliAgentDir, state: { [STATE.ai]: JSON.stringify({ via: 'cli', provider: 'anthropic', model: null, cli: 'claude-code' }) } }));
+    const a = createHostApp(hostDeps(worker, { agentDir: cliAgentDir, cliDirs: [bin], state: { [STATE.ai]: JSON.stringify({ via: 'cli', provider: 'anthropic', model: null, cli: 'claude-code' }) } }));
     const events = await lines<ChatEvent>(await post(a, { via: 'cli', cli: 'claude-code', messages: [{ role: 'user', text: 'Please confirm the booking.' }] }));
     expect(events.map((e) => e.type)).toEqual(['session', 'tool_call', 'approval', 'text', 'done']);
     expect(events[1]).toMatchObject({ name: 'draft_mail', input: { text: 'Please confirm the booking.' } });
@@ -334,20 +330,15 @@ describe('POST /host/chat — local CLI mode', () => {
     expect(JSON.parse((third.find((e) => e.type === 'text') as { delta: string }).delta).resumed).toBe('cli-session-1');
   }, 60_000);
 
-  it('reports a missing CLI with its status code', async () => {
-    process.env.PATH = '/nonexistent';
-    // A run left behind by a host that stopped: swept before the new run makes its token.
+  it('reports a missing CLI with its status code, without making a token', async () => {
+    // A run left behind by a host that stopped: swept before the new run would make its token.
     const leftover = { id: 'tok-left', name: 'chat 0a1b2c3d', scopes: ['read' as const], createdAt: '2026-12-17T03:00:00.000Z', lastUsedAt: null, revokedAt: null, token: 'eb_left' };
     worker.tokens.push(leftover);
-    try {
-      const a = createHostApp(hostDeps(worker, { agentDir: cliAgentDir }));
-      const events = await lines<ChatEvent>(await post(a, { via: 'cli', cli: 'codex', messages: [{ role: 'user', text: 'Hi' }] }));
-      expect(events.at(-1)).toMatchObject({ type: 'error', problem: 'cli_missing' });
-      expect(worker.tokens.at(-1)!.revokedAt).not.toBeNull();
-      expect(leftover.revokedAt).not.toBeNull();
-    } finally {
-      process.env.PATH = savedPath;
-    }
+    const a = createHostApp(hostDeps(worker, { agentDir: cliAgentDir, cliDirs: [bin] }));
+    const events = await lines<ChatEvent>(await post(a, { via: 'cli', cli: 'codex', messages: [{ role: 'user', text: 'Hi' }] }));
+    expect(events.at(-1)).toMatchObject({ type: 'error', problem: 'cli_missing' });
+    expect(worker.tokens.at(-1)).toBe(leftover);
+    expect(leftover.revokedAt).not.toBeNull();
   });
 
   it('startup sweep revokes only chat tokens old enough to be leftovers', async () => {

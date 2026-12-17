@@ -19,6 +19,7 @@ import {
   type AiUsageReport,
   type AiVia,
   type ApiClient,
+  type CliId,
   type CliStatusView,
   type DraftEmailInput,
   type DraftEmailResult,
@@ -26,7 +27,8 @@ import {
   type ReplyDraftResult,
 } from '@email-blast/api';
 import { AiTaskError, apiRunner, draftEmail, extractMailText, listModels, MAIL_TEXT_MAX_BYTES, replyDraft, type AiRunner } from '@email-blast/ai';
-import { cliRunner, cliStatusView } from '@email-blast/ai/cli';
+import { CLI_COMMAND, cliMissingView, cliRunner, cliShimView, cliStatusView } from '@email-blast/ai/cli';
+import { locateCli, type CliLocation } from '../cli-path.ts';
 import { brandFromSettings } from '@email-blast/core/brand';
 import type { HostDeps, HostEnv } from '../deps.ts';
 import { HostError, invalid, notConfigured, readBody } from '../http.ts';
@@ -71,7 +73,9 @@ async function runnerFor(deps: HostDeps, target: Partial<AiTarget>, use: { task:
   if (via === 'cli') {
     const cli = target.cli ?? config?.cli ?? null;
     if (!cli || !CLI_IDS.includes(cli)) throw notConfigured('No local CLI chosen', 'cli_missing');
-    return { via: 'cli', run: withSignal(cliRunner({ id: cli, model: config?.via === 'cli' && config.cli === cli ? config.model : undefined })) };
+    const at = await locateCli(deps, CLI_COMMAND[cli]);
+    if (at?.kind !== 'exe') throw notConfigured(at ? cliShimMessage(at.path) : 'Local CLI not installed', 'cli_missing');
+    return { via: 'cli', run: withSignal(cliRunner({ id: cli, command: at.path, model: (config?.via === 'cli' && config.cli === cli ? config.model : null) ?? undefined })) };
   }
   if (via !== 'api' && via !== undefined) throw invalid("via must be 'api' or 'cli'");
   // The key is entered per device: on another device the Worker has it, but this host does not.
@@ -96,7 +100,22 @@ function checkTarget(b: Partial<AiTarget>): void {
   if (b.cli !== undefined && !CLI_IDS.includes(b.cli)) throw invalid('Unknown cli');
 }
 
-aiRoutes.get('/cli', async (c) => c.json<CliStatusView[]>(await Promise.all(CLI_IDS.map((id) => cliStatusView(id)))));
+/** A Windows npm install: its .cmd shim is never run (cli-path.ts). */
+export const cliShimMessage = (path: string) => `${path} is an npm shim, which this app does not run; reinstall the CLI with its official installer`;
+
+/** The status for where a CLI was found: only a real executable is run (`--version` and its status command). */
+export function cliStatusAt(id: CliId, at: CliLocation | null): Promise<CliStatusView> {
+  if (!at) return Promise.resolve(cliMissingView(id));
+  if (at.kind === 'shim') return Promise.resolve(cliShimView(id));
+  return cliStatusView(id, { command: at.path });
+}
+
+/** Looked up in the login shell's PATH and the installers' folders (cli-path.ts); a CLI in none of them is not run. */
+aiRoutes.get('/cli', async (c) => {
+  const deps = c.get('deps');
+  const views = await Promise.all(CLI_IDS.map(async (id) => cliStatusAt(id, await locateCli(deps, CLI_COMMAND[id]))));
+  return c.json<CliStatusView[]>(views);
+});
 
 /** Models for a key: the given one (before connecting) or the stored one. Free: no tokens are used. */
 aiRoutes.post('/models', async (c) => {

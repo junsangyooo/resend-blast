@@ -35,14 +35,15 @@ import {
 } from '@email-blast/api';
 import { callTool, errorOutput, saveConfig, SERVER_NAME, toolsFor, validateInput, type ToolDef, type ToolEvent, type ToolOutcome } from '@email-blast/agent';
 import { AiTaskError, costUsd, KitApiError, streamChat, toAiTaskError, type ContentPart, type KitChatEvent, type Message, type Tool } from '@email-blast/ai';
-import { cliStream, type CliEvent } from '@email-blast/ai/cli';
+import { CLI_COMMAND, cliStream, type CliEvent } from '@email-blast/ai/cli';
+import { locateCli, type CliLocation } from '../cli-path.ts';
 import { noKeyOnDevice, readAiConfig } from '../ai-config.ts';
 import type { HostDeps, HostEnv } from '../deps.ts';
 import { HostError, invalid, ndjson, notConfigured, readBody } from '../http.ts';
 import { SECRET } from '../keys.ts';
 import { workerClient, workerConnection } from '../worker.ts';
 import { mcpLaunch, type McpLaunch } from '../agent-mcp.ts';
-import { reportApiUsage } from './ai.ts';
+import { cliShimMessage, reportApiUsage } from './ai.ts';
 
 export const chatRoutes = new Hono<HostEnv>();
 
@@ -457,6 +458,8 @@ interface CliRun {
   workerUrl: string;
   launch: McpLaunch;
   cli: CliId;
+  /** Where the CLI is (cli-path.ts); null = in none of the folders searched. Only a real executable runs. */
+  at: CliLocation | null;
   model: string | undefined;
   earlier: ChatTurn[];
   text: string;
@@ -473,6 +476,9 @@ async function* runCli(r: CliRun): AsyncGenerator<ChatEvent> {
   const scopes = session.scopes.filter((s) => s === 'read' || s === 'draft');
   const tools = toolsFor(scopes).filter((t) => t.kind === 'read' || t.kind === 'draft');
   await sweepChatTokens(worker, r.now).catch((e: unknown) => console.error(`chat: could not sweep leftover chat tokens: ${errorOutput(e).message}`));
+  // Not found anywhere (cli-path.ts): no token for a run that cannot start.
+  if (r.at?.kind !== 'exe') return yield { type: 'error', problem: 'cli_missing', message: r.at ? cliShimMessage(r.at.path) : `${CLI_COMMAND[r.cli]} not found` };
+  const command = r.at.path;
   const token = await worker.createToken(chatTokenName(session.id), scopes);
   liveChatTokens.add(token.id);
   let revoked = false;
@@ -502,6 +508,7 @@ async function* runCli(r: CliRun): AsyncGenerator<ChatEvent> {
           session_id: session.cliSessionId ?? undefined,
           builtin_tools: 'none',
           extra_args: extra,
+          command,
           signal: r.signal,
           timeout_ms: CLI_TIMEOUT_MS,
         })) {
@@ -644,8 +651,9 @@ chatRoutes.post('/', async (c) => {
     if (!cli) throw notConfigured('No local CLI chosen');
     if (!session.scopes.some((s) => s === 'read' || s === 'draft')) throw invalid('Local CLI chat needs the read or draft scope');
     session.cli = cli;
-    const model = aiState?.via === 'cli' && aiState.cli === cli ? aiState.model : undefined;
-    events = runCli({ session, worker, workerUrl: conn.url, launch: await mcpLaunch(deps), cli, model, earlier, text, decisions, now, signal });
+    const model = (aiState?.via === 'cli' && aiState.cli === cli ? aiState.model : null) ?? undefined;
+    const at = await locateCli(deps, CLI_COMMAND[cli]);
+    events = runCli({ session, worker, workerUrl: conn.url, launch: await mcpLaunch(deps), cli, at, model, earlier, text, decisions, now, signal });
   }
 
   store.set(session.id, session);

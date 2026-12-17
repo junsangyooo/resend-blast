@@ -8,3 +8,4 @@ export * from './r2.ts';
 export * from './workers.ts';
 export * from './email-routing.ts';
 export * from './email-sending.ts';
+export * from './dns.ts';

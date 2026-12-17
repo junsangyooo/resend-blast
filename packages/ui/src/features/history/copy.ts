@@ -52,7 +52,7 @@ export const ko = {
   'history.canceled': '예약 취소 완료',
   'history.resumeEmpty': '남은 받는 사람 없음',
   'history.info.subject': '제목',
-  'history.info.from': '발신',
+  'history.info.from': '보낸 사람',
   'history.info.mode': '발송 방식',
   'history.info.purpose': '메일 종류',
   'history.info.lists': '수신자 목록',

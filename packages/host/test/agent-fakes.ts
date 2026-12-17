@@ -149,7 +149,8 @@ export async function startFakeWorker(): Promise<FakeWorker> {
   };
 }
 
-export function hostDeps(worker: FakeWorker, opts: { agentDir: string; state?: Record<string, string>; secrets?: Record<string, string>; platform?: HostDeps['platform'] }): HostDeps {
+/** `cliDirs`: where the AI CLIs are looked for; none by default, so a CLI on this machine never runs in a test. */
+export function hostDeps(worker: FakeWorker, opts: { agentDir: string; state?: Record<string, string>; secrets?: Record<string, string>; platform?: HostDeps['platform']; cliDirs?: string[] }): HostDeps {
   return {
     mode: 'desktop',
     version: '0.0.0-test',
@@ -158,6 +159,7 @@ export function hostDeps(worker: FakeWorker, opts: { agentDir: string; state?: R
     state: memoryStore(opts.state),
     resources: { workerDir: opts.agentDir, migrationsDir: opts.agentDir, agentDir: opts.agentDir },
     worker: { url: worker.url, token: ADMIN_TOKEN },
+    cliDirs: Promise.resolve(opts.cliDirs ?? []),
     now: () => new Date('2026-12-17T04:30:00.000Z'),
   };
 }

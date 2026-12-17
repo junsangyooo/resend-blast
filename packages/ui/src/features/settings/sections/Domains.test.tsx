@@ -5,7 +5,7 @@ import { ToastProvider } from '../../../components/ui';
 import { click, flush, render } from '../../../test/render';
 import { SettingsProvider } from '../data';
 import { SessionCtx } from '../../../app/session';
-import { DomainsSection, RESEND_DOMAINS_URL, listedOptions } from './Domains';
+import { DomainsSection, listedOptions } from './Domains';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -91,15 +91,22 @@ afterEach(() => {
 });
 
 describe('DomainsSection', () => {
-  it('Resend: a verified domain can send; one Resend has not verified says so, with its page and a recheck', async () => {
+  it('Resend: a verified domain can send; one Resend has not verified says so, set up from the app, with a recheck', async () => {
     const sent = fakeHost({ resend: true });
     const host = await open();
     const rows = [...host.querySelectorAll('li')];
     expect(rows[0].textContent).toContain('Can send');
     expect(rows[1].textContent).toContain('Not verified in Resend · Cannot send');
+    // Set up in the app (settings/connect/ResendDns.tsx): opening reads the domain's Resend state, creates nothing, no Resend page.
     const opened = vi.spyOn(window, 'open').mockReturnValue(null);
-    await click(button(rows[1], 'Open Resend domains')!);
-    expect(opened).toHaveBeenCalledWith(RESEND_DOMAINS_URL, '_blank', 'noopener');
+    await click(button(rows[1], 'Set up automatically')!);
+    await flush();
+    expect(opened).not.toHaveBeenCalled();
+    expect(sent.at(-1)).toMatchObject({ method: 'GET', path: '/host/domains/z2/resend' });
+    expect(sent.some((r) => r.method === 'POST' && r.path.includes('/resend'))).toBe(false);
+    expect(document.querySelector('dialog')?.textContent).toContain('Set up example.org in Resend');
+    await click(button(document.querySelector('dialog')!, 'Close')!);
+    await flush();
     const before = sent.filter((r) => r.path === '/host/domains').length;
     await click(button(rows[1], 'Check again')!);
     await flush();
@@ -175,13 +182,26 @@ describe('DomainsSection', () => {
     await click(button(host, 'Add')!);
     await flush();
     const dialog = document.body.querySelector('dialog')!;
-    expect(dialog.textContent).toContain('Adding it needs its MX records deleted');
+    expect(dialog.textContent).toContain("This domain has another mail service's MX records. Delete them in DNS, then check again. That inbox then stops getting mail.");
     expect(button(dialog, 'Open DNS records')).toBeDefined();
     expect(button(dialog, 'Start setup')!.disabled).toBe(true);
+    // The disabled "Next" says why, next to it.
+    const next = button(dialog, 'Next: Existing routing rules')!;
+    expect(next.disabled).toBe(true);
+    expect(next.parentElement!.textContent).toContain('Finish receiving setup first');
     await click(button(dialog, 'Check again')!);
     await flush();
     expect(dialog.textContent).toContain("The other mail service's MX records are still there");
     expect(button(dialog, 'Start setup')!.disabled).toBe(true);
+  });
+
+  it('a domain not listed: the footer says where it is added on Cloudflare', async () => {
+    fakeHost({ options: OPTIONS });
+    const host = await open();
+    expect(host.textContent).toContain('Domain not listed? Add it to Cloudflare and it shows here');
+    const opened = vi.spyOn(window, 'open').mockReturnValue(null);
+    await click(button(host, 'Add in Cloudflare')!);
+    expect(opened).toHaveBeenCalledWith('https://dash.cloudflare.com/?to=/:account/domains/overview', '_blank', 'noopener');
   });
 
   it('MX records gone: "Check again" turns the start on', async () => {
@@ -193,7 +213,7 @@ describe('DomainsSection', () => {
     const dialog = document.body.querySelector('dialog')!;
     await click(button(dialog, 'Check again')!);
     await flush();
-    expect(dialog.textContent).not.toContain('Adding it needs its MX records deleted');
+    expect(dialog.textContent).not.toContain("another mail service's MX records");
     expect(button(dialog, 'Start setup')!.disabled).toBe(false);
   });
 
@@ -211,6 +231,69 @@ describe('DomainsSection', () => {
     await click(button(dialog, 'Start setup')!);
     await flush();
     expect(sent.find((r) => r.path === '/host/domains/z3/add')?.body).toEqual({ catchAllCopy: true, sending: false });
+  });
+
+  it('token change: the same steps as setup (link, rows to add, paste); from a row out of the token scope it names that domain', async () => {
+    const outside: DomainOption = { zoneId: null, name: 'shop.example', state: 'out_of_scope' };
+    const stepsOf = (label: string) => [...document.querySelectorAll(`dialog ol[aria-label="${label}"] > li`)];
+    const textOf = (li: Element) => li.querySelector('div > span')?.textContent;
+    for (const [lang, title, guide, any, named] of [
+      ['en', 'Change Cloudflare token', 'Create a Cloudflare token', 'Find the account with your domains', 'Find the account with shop.example'],
+      ['ko', 'Cloudflare 토큰 변경', 'Cloudflare 토큰 생성 순서', '도메인이 있는 계정 확인', 'shop.example 계정 확인'],
+    ] as const) {
+      localStorage.setItem('eb.lang', lang);
+      fakeHost({ options: [...OPTIONS, outside] });
+      const host = await open();
+      await click(button(host.querySelector('header') ?? host, title)!);
+      await flush();
+      const steps = stepsOf(guide);
+      expect(steps).toHaveLength(4);
+      expect(textOf(steps[0])).toBe(any);
+      expect([...steps[0].querySelectorAll('button')].map((b) => b.textContent?.trim())).toEqual([lang === 'en' ? 'Open Domains' : 'Domains 열기']);
+      expect([...steps[1].querySelectorAll('button')].map((b) => b.textContent?.trim())).toEqual([lang === 'en' ? 'Open in Cloudflare' : 'Cloudflare에서 열기']);
+      expect(steps[2].textContent).toContain(lang === 'en' ? 'Add 1 permission yourself: Email Routing Rules (Zone)' : '직접 추가 권한 1개 · Email Routing Rules (Zone)');
+      expect(document.querySelector('dialog input[type="password"]')).not.toBeNull();
+      await click(button(document.querySelector('dialog')!, lang === 'en' ? 'Close' : '닫기')!);
+      await flush();
+      const row = [...host.querySelectorAll('ul > li')].find((li) => li.textContent?.includes('shop.example'))!;
+      await click(button(row, title)!);
+      await flush();
+      expect(textOf(stepsOf(guide)[0])).toBe(named);
+      document.body.innerHTML = '';
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('DNS not active: the registrar steps with the zone name servers, each copyable, and Check again reloads the list', async () => {
+    const pending: DomainOption = { zoneId: 'z5', name: 'shop.example', state: 'dns_outside', nameServers: ['ana.ns.cloudflare.com', 'bob.ns.cloudflare.com'] };
+    for (const [lang, label, steps, wait, again] of [
+      [
+        'en',
+        'Change name servers',
+        ['At your domain registrar (where you bought the domain), turn off DNSSEC (skip if it is off)', 'Replace the name servers with these', 'Check again once the change takes effect'],
+        'Can take up to 24 hours · Once active, add it from this list',
+        'Check again',
+      ],
+      ['ko', '이름 서버 변경 순서', ['도메인 등록 업체(도메인을 구매한 곳)에서 DNSSEC 끄기 · 꺼져 있으면 건너뜀', '이름 서버를 아래 값으로 변경 · 기존 값 삭제', '반영 후 재확인'], '반영까지 최대 24시간 · 반영 후 이 목록에서 추가', '재확인'],
+    ] as const) {
+      localStorage.setItem('eb.lang', lang);
+      const sent = fakeHost({ options: [...OPTIONS, pending] });
+      const host = await open();
+      const row = [...host.querySelectorAll('ul > li')].find((li) => li.textContent?.includes('shop.example'))!;
+      const ol = row.querySelector(`ol[aria-label="${label}"]`)!;
+      const items = [...ol.querySelectorAll(':scope > li')];
+      expect(items.map((li) => li.querySelector('div > span')?.textContent)).toEqual(steps);
+      expect([...items[1].querySelectorAll('code')].map((c) => c.textContent)).toEqual(['ana.ns.cloudflare.com', 'bob.ns.cloudflare.com']);
+      expect(items[1].querySelectorAll('button')).toHaveLength(2);
+      expect(items[2].textContent).toContain(wait);
+      const lists = () => sent.filter((r) => r.path === '/host/domains').length;
+      const before = lists();
+      await click(button(items[2], again)!);
+      await flush();
+      expect(lists()).toBe(before + 1);
+      document.body.innerHTML = '';
+      vi.unstubAllGlobals();
+    }
   });
 
   it('listedOptions: the Worker list stands in only when the token list is missing', () => {

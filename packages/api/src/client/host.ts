@@ -13,6 +13,7 @@ import type {
   CliStatusView,
   DiscordConnectInput,
   DiscordConnectResult,
+  DiscordHostState,
   DomainAddInput,
   DomainCopyInput,
   DomainOption,
@@ -26,6 +27,9 @@ import type {
   ReplyDraftInput,
   ReplyDraftResult,
   ResendConnectInput,
+  ResendDnsApplyInput,
+  ResendDnsEvent,
+  ResendDnsPlan,
   RoutingRules,
   RuleDecision,
   SendingDomainStatus,
@@ -74,6 +78,17 @@ export function createHostClient(opts: ClientOptions = { baseUrl: '' }) {
     /** Onboards the domain to Cloudflare Email Sending (and picks Cloudflare sending when none is set). */
     enableCloudflareSending: (zoneId: string) => h.json<SendingDomainStatus>(`/host/domains/${enc(zoneId)}/sending`, { body: {} }),
     cloudflareSendingStatus: (zoneId: string) => h.json<SendingDomainStatus>(`/host/domains/${enc(zoneId)}/sending`),
+    /** A connected domain's Resend status and DNS records against its zone (nothing written in DNS). */
+    resendDns: (zoneId: string) => h.json<ResendDnsPlan>(`/host/domains/${enc(zoneId)}/resend`),
+    /** Registers the domain with Resend (the one there is kept) and returns the records the confirm lists. */
+    prepareResendDns: (zoneId: string) => h.json<ResendDnsPlan>(`/host/domains/${enc(zoneId)}/resend/prepare`, { body: {} }),
+    /**
+     * Writes the missing sending records of the confirmed plan (never changes one) and asks Resend to verify;
+     * `plan_changed` and nothing written when the plan read now is not the confirmed one.
+     */
+    applyResendDns: async function* (zoneId: string, fingerprint: string, signal?: AbortSignal) {
+      yield* readNdjson<ResendDnsEvent>(await h.stream(`/host/domains/${enc(zoneId)}/resend/apply`, { fingerprint } satisfies ResendDnsApplyInput, signal));
+    },
 
     // Connections (secrets go to the host and Worker secrets, never back to the screen)
     connectResend: (input: ResendConnectInput) => h.json<Ok>('/host/connections/resend', { method: 'PUT', body: input }),
@@ -84,6 +99,7 @@ export function createHostClient(opts: ClientOptions = { baseUrl: '' }) {
     disconnectAi: () => h.json<Ok>('/host/connections/ai', { method: 'DELETE' }),
     connectTelegram: (input: TelegramConnectInput) => h.json<TelegramConnectResult>('/host/connections/telegram', { method: 'PUT', body: input }),
     disconnectTelegram: () => h.json<Ok>('/host/connections/telegram', { method: 'DELETE' }),
+    discordState: () => h.json<DiscordHostState>('/host/connections/discord'),
     connectDiscord: (input: DiscordConnectInput) => h.json<DiscordConnectResult>('/host/connections/discord', { method: 'PUT', body: input }),
     disconnectDiscord: () => h.json<Ok>('/host/connections/discord', { method: 'DELETE' }),
     /** Reads Cloudflare's sending limits into the Worker settings (clamping the cap). Call before opening the send dialog. */

@@ -14,6 +14,7 @@ import { invalid, isEmail, notFound, parseJson, readJson } from '../lib/http';
 import { isoNow } from '../lib/ids';
 import { getSettings, patchSettings } from '../lib/settings';
 import { raiseAlert, resolveAlert } from '../services/alerts';
+import { listResendDomains } from '../services/sender';
 
 export const settingsRoutes = new Hono<AppEnv>();
 
@@ -245,17 +246,10 @@ interface ResendCheck {
 
 /** One live call to Resend: domain verification changes as DNS propagates. */
 async function fetchResend(key: string): Promise<ResendCheck> {
-  let res: Response;
-  try {
-    res = await fetch('https://api.resend.com/domains?limit=100', { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(5000) });
-  } catch {
-    return { domains: [], alert: 'sync_failed' };
-  }
-  if (res.status === 400 || res.status === 401 || res.status === 403) return { domains: [], alert: 'resend_key_invalid' };
-  if (!res.ok) return { domains: [], alert: 'sync_failed' };
-  const body = await res.json<{ data?: { name?: string; status?: string }[] }>().catch(() => null);
-  if (!body) return { domains: [], alert: 'sync_failed' };
-  const domains = (body.data ?? []).map((d) => ({ name: String(d.name ?? ''), verified: d.status === 'verified' || d.status === 'partially_verified' }));
+  const list = await listResendDomains(key, 5000);
+  // Only the key's own errors say the key is wrong; any other refusal is a failed check.
+  if (!list.ok) return { domains: [], alert: list.keyError ? 'resend_key_invalid' : 'sync_failed' };
+  const domains = list.domains.map((d) => ({ name: d.name, verified: d.status === 'verified' || d.status === 'partially_verified' }));
   return { domains, alert: domains.some((d) => !d.verified) ? 'resend_domain_unverified' : null };
 }
 

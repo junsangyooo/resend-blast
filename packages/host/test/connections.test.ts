@@ -182,6 +182,28 @@ describe('AI', () => {
     expect((await put(f, 'ai', { via: 'cli', provider: 'openai', model: 'example-model', cli: 'other' })).status).toBe(400);
   });
 
+  it('the Linux server refuses a local CLI (no CLI in its container) and still takes an API key', async () => {
+    const f = await ready();
+    f.deps.mode = 'server';
+    const res = await put(f, 'ai', { via: 'cli', provider: 'anthropic', model: '', cli: 'claude-code' });
+    expect(res.status).toBe(400);
+    expect(await errorOf(res)).toMatchObject({ code: 'invalid' });
+    expect(await f.deps.state.get(STATE.ai)).toBeNull();
+    vi.stubGlobal('fetch', models);
+    expect((await put(f, 'ai', { via: 'api', provider: 'anthropic', model: 'example-model', key: 'sk-ant-example-0000000000' })).status).toBe(200);
+  });
+
+  it("CLI: no model ID runs the CLI's default (stored as null, never passed as --model)", async () => {
+    const f = await ready();
+    expect((await put(f, 'ai', { via: 'cli', provider: 'anthropic', model: '', cli: 'claude-code' })).status).toBe(200);
+    expect(JSON.parse((await f.deps.state.get(STATE.ai))!)).toEqual({ via: 'cli', provider: 'anthropic', model: null, cli: 'claude-code' });
+    expect(f.worker.settings.ai).toMatchObject({ provider: 'anthropic', model: null });
+    // An absent model reads the same; a malformed one is still refused, and the API path still needs one.
+    expect((await put(f, 'ai', { via: 'cli', provider: 'anthropic', cli: 'claude-code' })).status).toBe(200);
+    expect((await put(f, 'ai', { via: 'cli', provider: 'anthropic', model: 'bad model', cli: 'claude-code' })).status).toBe(400);
+    expect((await put(f, 'ai', { via: 'api', provider: 'anthropic', model: '', key: 'sk-ant-example-0000000000' })).status).toBe(400);
+  });
+
   it('CLI after an API key: the key leaves the Worker and this device (automatic AI would send it to the CLI model)', async () => {
     const f = await ready();
     vi.stubGlobal('fetch', models);
@@ -252,6 +274,17 @@ describe('Telegram', () => {
     expect(f.worker.settings.notify.telegram).toMatchObject({ chatId: null, botName: 'example_mail_bot' });
   });
 
+  it('each refusal names its cause for the screen: a malformed token, one Telegram refuses, one that is not a bot', async () => {
+    const f = await ready();
+    expect(await errorOf(await put(f, 'telegram', { botToken: 'nope' }))).toMatchObject({ code: 'invalid', detail: { chat: 'token_format' } });
+    f.telegram.tokenOk = false;
+    expect(await errorOf(await put(f, 'telegram', { botToken: TG_TOKEN }))).toMatchObject({ code: 'invalid', detail: { chat: 'token_refused' } });
+    f.telegram.tokenOk = true;
+    f.telegram.isBot = false;
+    expect(await errorOf(await put(f, 'telegram', { botToken: TG_TOKEN }))).toMatchObject({ code: 'invalid', detail: { chat: 'not_bot' } });
+    expect(secrets(f).TELEGRAM_BOT_TOKEN).toBeUndefined();
+  });
+
   it('a refused token stores nothing; disconnect removes the webhook and the link', async () => {
     const f = await ready();
     f.telegram.tokenOk = false;
@@ -302,6 +335,19 @@ describe('Discord', () => {
     expect(await errorOf(await put(f, 'discord', { ...body, publicKey: 'cd'.repeat(32) }))).toMatchObject({ code: 'invalid' });
     f.discord.channelOk = false;
     expect(await errorOf(await put(f, 'discord', body))).toMatchObject({ code: 'invalid', alert: 'discord_disconnected' });
+    expect(secrets(f).DISCORD_BOT_TOKEN).toBeUndefined();
+  });
+
+  it('each refusal names its cause for the screen: format, refused token, another app, Public Key, hidden channel', async () => {
+    const f = await ready();
+    const cause = async (b: object) => ((await errorOf(await put(f, 'discord', b))) as { detail?: { chat?: string } }).detail?.chat;
+    expect(await cause({ ...body, botToken: 'nope' })).toBe('token_format');
+    expect(await cause({ ...body, applicationId: '100000000000000009' })).toBe('other_app');
+    expect(await cause({ ...body, publicKey: 'cd'.repeat(32) })).toBe('key_mismatch');
+    f.discord.channelOk = false;
+    expect(await cause(body)).toBe('channel_hidden');
+    f.discord.tokenOk = false;
+    expect(await cause(body)).toBe('token_refused');
     expect(secrets(f).DISCORD_BOT_TOKEN).toBeUndefined();
   });
 

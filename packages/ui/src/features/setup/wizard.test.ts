@@ -289,6 +289,9 @@ describe('tokenTemplateUrl', () => {
     const keys = JSON.parse(url.searchParams.get('permissionGroupKeys')!) as { key: string; type: string }[];
     expect(keys).toContainEqual({ key: 'd1', type: 'edit' });
     expect(keys).toContainEqual({ key: 'zone', type: 'read' });
+    // The Resend setup adds DNS records: DNS is prefilled with Edit (one of the 7, no manual row).
+    expect(keys).toContainEqual({ key: 'dns', type: 'edit' });
+    expect(keys).not.toContainEqual({ key: 'dns', type: 'read' });
     expect(keys).toHaveLength(7);
     expect(url.searchParams.get('accountId')).toBe('*');
     expect(url.searchParams.get('zoneId')).toBe('all');

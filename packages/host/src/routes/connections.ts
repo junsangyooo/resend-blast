@@ -17,9 +17,12 @@ import {
   isCliId,
   type AiConnectInput,
   type AiHostState,
+  type AlertCode,
+  type ChatConnectProblem,
   type CloudflareLimit,
   type DiscordConnectInput,
   type DiscordConnectResult,
+  type DiscordHostState,
   type Limits,
   type Ok,
   type ResendConnectInput,
@@ -51,6 +54,12 @@ export const connectionRoutes = new Hono<HostEnv>();
 
 /** Base for the Worker's webhook URLs (/hooks/…). */
 const workerUrl = async (deps: HostDeps) => (await requireConnection(deps)).url.replace(/\/+$/, '');
+
+/** A connect check that failed, named for the screen (each cause has its own line and next step there). */
+const chatProblem = (message: string, alert: AlertCode, chat: ChatConnectProblem) => new HostError('invalid', message, 400, alert, { chat });
+
+/** Where Discord sends button presses (apps/worker routes/hooks). */
+const discordHookUrl = (worker: string) => `${worker}/hooks/discord`;
 
 // ── Resend ──────────────────────────────────────────────────────────────
 
@@ -111,8 +120,13 @@ connectionRoutes.put('/connections/ai', async (c) => {
   const deps = c.get('deps');
   const b = await readBody<Partial<AiConnectInput>>(c.req);
   if (b.via !== 'api' && b.via !== 'cli') throw invalid('via');
+  // The Linux server runs in a container with no AI CLI and no browser to sign one in (apps/server/Dockerfile):
+  // only an API key works there, and the screen offers only that (AppConfig.mode).
+  if (b.via === 'cli' && deps.mode === 'server') throw invalid('Local AI CLIs are not supported on the Linux server: connect an AI API key');
   if (!isAiProvider(b.provider)) throw invalid('provider');
-  if (typeof b.model !== 'string' || !MODEL_ID_RE.test(b.model)) throw invalid('model');
+  // A CLI runs its own default model when none is named; the API path needs one the key lists.
+  const model = typeof b.model === 'string' ? b.model.trim() : '';
+  if ((b.via === 'api' || model) && !MODEL_ID_RE.test(model)) throw invalid('model');
   const client = await requireWorker(deps);
 
   if (b.via === 'api') {
@@ -124,7 +138,7 @@ connectionRoutes.put('/connections/ai', async (c) => {
     } catch (e) {
       throw aiHostError(e, 'AI key check');
     }
-    if (!models.some((m) => m.id === b.model)) throw invalid(`Model ${b.model} is not available with this key`, 'ai_model_missing');
+    if (!models.some((m) => m.id === model)) throw invalid(`Model ${model} is not available with this key`, 'ai_model_missing');
     const acct = await account(deps);
     await putWorkerSecrets(deps, acct, { AI_API_KEY: key });
     await deps.secrets.set(SECRET.aiKey, key);
@@ -136,9 +150,9 @@ connectionRoutes.put('/connections/ai', async (c) => {
     await removeWorkerAiKey(deps);
     await deps.secrets.delete(SECRET.aiKey);
   }
-  const config: AiHostConfig = { via: b.via, provider: b.provider, model: b.model, cli: b.via === 'cli' ? b.cli! : null };
+  const config: AiHostConfig = { via: b.via, provider: b.provider, model: model || null, cli: b.via === 'cli' ? b.cli! : null };
   await deps.state.set(STATE.ai, JSON.stringify(config));
-  await client.patchSettings({ ai: { provider: b.provider, model: b.model } });
+  await client.patchSettings({ ai: { provider: b.provider, model: config.model } });
   return c.json<Ok>({ ok: true });
 });
 
@@ -170,7 +184,7 @@ connectionRoutes.put('/connections/telegram', async (c) => {
   const deps = c.get('deps');
   const b = await readBody<Partial<TelegramConnectInput>>(c.req);
   const token = typeof b.botToken === 'string' ? b.botToken.trim() : '';
-  if (!TELEGRAM_TOKEN_RE.test(token)) throw invalid('botToken', 'telegram_disconnected');
+  if (!TELEGRAM_TOKEN_RE.test(token)) throw chatProblem('botToken', 'telegram_disconnected', 'token_format');
   const [acct, client, url] = await Promise.all([account(deps), requireWorker(deps), workerUrl(deps)]);
   const [{ username }, settings] = await Promise.all([telegramBot(deps, token), client.settings()]);
   const webhookSecret = randomSecret(32);
@@ -205,19 +219,24 @@ connectionRoutes.put('/connections/discord', async (c) => {
   const botToken = typeof b.botToken === 'string' ? b.botToken.trim() : '';
   if (!snowflake(b.applicationId)) throw invalid('applicationId');
   if (!snowflake(b.channelId)) throw invalid('channelId');
-  if (!DISCORD_TOKEN_RE.test(botToken)) throw invalid('botToken', 'discord_disconnected');
+  if (!DISCORD_TOKEN_RE.test(botToken)) throw chatProblem('botToken', 'discord_disconnected', 'token_format');
   if (b.publicKey !== undefined && (typeof b.publicKey !== 'string' || !DISCORD_PUBLIC_KEY_RE.test(b.publicKey))) throw invalid('publicKey');
   if (b.userId !== undefined && b.userId !== null && !snowflake(b.userId)) throw invalid('userId');
   const [acct, client, url] = await Promise.all([account(deps), requireWorker(deps), workerUrl(deps)]);
   const app = await discordApplication(deps, botToken);
-  if (app.id !== b.applicationId) throw invalid('The bot token belongs to another application', 'discord_disconnected');
-  if (b.publicKey && b.publicKey.toLowerCase() !== app.verifyKey) throw invalid('The public key does not match the application', 'discord_disconnected');
+  if (app.id !== b.applicationId) throw chatProblem('The bot token belongs to another application', 'discord_disconnected', 'other_app');
+  if (b.publicKey && b.publicKey.toLowerCase() !== app.verifyKey) throw chatProblem('The public key does not match the application', 'discord_disconnected', 'key_mismatch');
   await discordChannelVisible(deps, botToken, b.channelId);
   await putWorkerSecrets(deps, acct, { DISCORD_BOT_TOKEN: botToken, DISCORD_PUBLIC_KEY: app.verifyKey });
   await deps.secrets.set(SECRET.discordToken, botToken);
   // Only this Discord user's approval buttons count (hooks/discord.ts); without one, Discord shows cards only.
   await client.patchSettings({ notify: { discord: { channelId: b.channelId, approverId: b.userId ?? null } } });
-  return c.json<DiscordConnectResult>({ botName: app.botName, interactionsUrl: `${url}/hooks/discord` });
+  return c.json<DiscordConnectResult>({ botName: app.botName, interactionsUrl: discordHookUrl(url) });
+});
+
+/** The Interactions Endpoint URL, for the connected card any time later (it is pasted in the Developer Portal). */
+connectionRoutes.get('/connections/discord', async (c) => {
+  return c.json<DiscordHostState>({ interactionsUrl: discordHookUrl(await workerUrl(c.get('deps'))) });
 });
 
 connectionRoutes.delete('/connections/discord', async (c) => {

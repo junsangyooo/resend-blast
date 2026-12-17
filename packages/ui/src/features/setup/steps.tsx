@@ -1,29 +1,16 @@
-import { useCallback, useState, type ReactNode } from 'react';
-import { ChevronRight, ExternalLink } from 'lucide-react';
-import { CLOUDFLARE_PERMISSIONS, type TokenCheck } from '@email-blast/api';
-import { Badge, Button, Field, Input } from '../../components/ui';
+import { useCallback, useState } from 'react';
+import { ExternalLink } from 'lucide-react';
+import type { TokenCheck } from '@email-blast/api';
+import { Field, Input } from '../../components/ui';
 import { host, openExternal } from '../../lib/api';
 import { useT } from '../../lib/i18n';
 import { StatusLine } from '../settings/parts';
 import { ProvisionRun } from './ProvisionRun';
 import { ReceiveTest } from './ReceiveTest';
 import { CatchAllChoice, RulesDecisions, type RulesApplyHandle } from './Rules';
+import { CloudflareTokenGuide } from './guides';
 import { TokenForm } from './Token';
-import { SETUP_PROVISION, USE_KEY, inTemplate, levelKey, normalizeDomain, optionalList, tokenTemplateUrl, type WizardState } from './wizard';
-
-/** Numbered instruction rows (the screen shows number badges only, no 'Step'). */
-export function Instructions({ items }: { items: ReactNode[] }) {
-  return (
-    <ol className="flex flex-col gap-control rounded-card border border-border-default p-block">
-      {items.map((it, i) => (
-        <li key={i} className="flex items-start gap-control">
-          <span className="flex size-6 shrink-0 items-center justify-center rounded-pill bg-bg-selected text-caption font-semibold text-accent-hover">{i + 1}</span>
-          <div className="flex min-w-0 flex-1 flex-col gap-hair pt-hair text-body">{it}</div>
-        </li>
-      ))}
-    </ol>
-  );
-}
+import { ADD_DOMAIN_URL, SETUP_PROVISION, normalizeDomain, type WizardState } from './wizard';
 
 // ── 1 도메인 ────────────────────────────────────────────────────────────
 
@@ -37,7 +24,15 @@ export function DomainStep({ value, onChange, tried, locked }: { value: string; 
         <span className="text-label font-medium">{t('setup.domain.need')}</span>
         <ul className="flex list-disc flex-col gap-tight pl-block text-body-sm">
           <li>{t('setup.domain.needAccount')}</li>
-          <li>{t('setup.domain.needDns')}</li>
+          <li>
+            <span className="inline-flex flex-wrap items-center gap-x-inline">
+              {t('setup.domain.needDns')}
+              <button type="button" className="inline-flex items-center gap-tight font-medium text-accent-hover hover:underline" onClick={() => openExternal(ADD_DOMAIN_URL)}>
+                {t('setup.domain.addOnCloudflare')}
+                <ExternalLink size={12} aria-hidden />
+              </button>
+            </span>
+          </li>
           <li>{t('setup.domain.needBrowser')}</li>
           <li>{t('setup.domain.needPayment')}</li>
         </ul>
@@ -51,76 +46,13 @@ export function DomainStep({ value, onChange, tried, locked }: { value: string; 
 
 // ── 2 Cloudflare 연결 ───────────────────────────────────────────────────
 
-/** Permissions the template link cannot prefill: the person adds them in Cloudflare's token builder. */
-export const MANUAL_PERMISSIONS = CLOUDFLARE_PERMISSIONS.filter((p) => !inTemplate(p));
-/** Of those, the ones setup needs (the check fails without them); the rest are for one feature each. */
-export const MANUAL_REQUIRED = MANUAL_PERMISSIONS.filter((p) => p.use === 'receiving');
-const MANUAL_OPTIONAL = MANUAL_PERMISSIONS.filter((p) => p.use !== 'receiving');
-
-function Permissions() {
-  const { t, lang } = useT();
-  return (
-    <>
-      {/* Always visible: missing a required one fails the check, and a new token from the link would too. */}
-      {MANUAL_REQUIRED.length ? (
-        <StatusLine tone="warning">{t('setup.cf.manualFact', { n: MANUAL_REQUIRED.length, list: MANUAL_REQUIRED.map((p) => p.group).join(lang === 'ko' ? ' · ' : ', ') })}</StatusLine>
-      ) : null}
-      {MANUAL_OPTIONAL.length ? <StatusLine tone="muted">{t('setup.cf.optionalFact', { list: optionalList(MANUAL_OPTIONAL, t, lang) })}</StatusLine> : null}
-      <details className="group rounded-control text-body-sm">
-        <summary className="flex cursor-pointer list-none items-center gap-tight text-label font-medium text-accent-hover">
-          <ChevronRight size={14} className="transition-transform group-open:rotate-90" aria-hidden />
-          {t('setup.cf.permissions', { n: CLOUDFLARE_PERMISSIONS.length })}
-        </summary>
-        <table className="mt-inline w-full border-collapse text-caption">
-          <tbody>
-            {CLOUDFLARE_PERMISSIONS.map((p) => (
-              <tr key={p.group} className="border-b border-border-default last:border-b-0">
-                <td className="py-tight pr-control">{p.scope === 'account' ? t('setup.permission.account') : t('setup.permission.zone')}</td>
-                <td className="py-tight pr-control font-medium">{p.group}</td>
-                <td className="py-tight pr-control">{t(levelKey(p.level))}</td>
-                <td className="py-tight text-right">
-                  {inTemplate(p) ? (
-                    <span className="text-text-muted">{t('setup.cf.prefilled')}</span>
-                  ) : p.use === 'receiving' ? (
-                    <Badge tone="warning">{t('setup.cf.manual')}</Badge>
-                  ) : (
-                    <Badge>{`${t('setup.cf.optional')} · ${t(USE_KEY[p.use])}`}</Badge>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </details>
-    </>
-  );
-}
-
 export function CloudflareStep({ state, onPassed, onDnsPending }: { state: WizardState; onPassed: (c: TokenCheck) => void; onDnsPending: (pending: boolean) => void }) {
   const { t } = useT();
   const domain = state.domain ?? '';
   const saved = state.accountId && state.zoneId ? t('setup.token.saved', { domain }) : null;
   return (
     <div className="flex flex-col gap-section">
-      <Instructions
-        items={[
-          <>
-            <span>{t('setup.cf.step1', { domain })}</span>
-            <span className="text-body-sm text-text-muted">{t('setup.cf.step1Path')}</span>
-          </>,
-          <span className="flex flex-wrap items-center gap-x-control gap-y-inline">
-            {t('setup.cf.step2')}
-            <Button size="sm" icon={ExternalLink} onClick={() => openExternal(tokenTemplateUrl())}>
-              {t('setup.cf.open')}
-            </Button>
-          </span>,
-          <>
-            <span>{MANUAL_REQUIRED.length ? t('setup.cf.step3Manual', { n: MANUAL_REQUIRED.length }) : t('setup.cf.step3')}</span>
-            <Permissions />
-          </>,
-          <span>{t('setup.cf.step4')}</span>,
-        ]}
-      />
+      <CloudflareTokenGuide domain={domain} />
       <TokenForm domain={state.domain} onPassed={onPassed} onDnsPending={onDnsPending} connectedNote={saved} />
     </div>
   );

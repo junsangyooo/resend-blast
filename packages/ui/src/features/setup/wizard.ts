@@ -177,6 +177,12 @@ export function tokenTemplateUrl(name = 'Email Blast'): string {
   return `https://dash.cloudflare.com/profile/api-tokens?${q.toString()}`;
 }
 
+/**
+ * Where a domain not on Cloudflare yet is added: the dashboard's Domains page, with its "Onboard a domain" button
+ * (developers.cloudflare.com/dns/zone-setups/full-setup/setup/, checked 2026-12-18).
+ */
+export const ADD_DOMAIN_URL = 'https://dash.cloudflare.com/?to=/:account/domains/overview';
+
 /** Where an existing token's permissions are edited (the value stays the same, so a retry needs no new paste). */
 export function tokenListUrl(kind: TokenCheck['tokenKind']): string {
   return kind === 'account' ? 'https://dash.cloudflare.com/?to=/:account/api-tokens' : 'https://dash.cloudflare.com/profile/api-tokens';
@@ -192,14 +198,15 @@ export type PermissionLevelKey = 'setup.permission.read' | 'setup.permission.edi
 export const levelKey = (level: string): PermissionLevelKey => (level === 'Read' ? 'setup.permission.read' : 'setup.permission.edit');
 
 /** The fix a token problem asks for. */
-export type TokenFix = 'newToken' | 'editToken' | 'retry' | 'pickAccount' | 'editDomain';
+export type TokenFix = 'newToken' | 'editToken' | 'retry' | 'pickAccount' | 'editDomain' | 'zoneBranches';
 
 export const TOKEN_PROBLEM: Record<TokenProblem, { key: Key; fix: TokenFix | null }> = {
   token_format: { key: 'setup.token.problem.format', fix: null },
   token_invalid: { key: 'setup.token.problem.invalid', fix: 'newToken' },
   // The template link cannot prefill every permission, so a new token from it fails the same way: edit this one.
   cf_permission: { key: 'setup.token.problem.permission', fix: 'editToken' },
-  zone_missing: { key: 'setup.token.problem.zoneMissing', fix: 'newToken' },
+  // Two causes, two fixes (a new token cannot help when the domain is not on Cloudflare): TokenForm shows both.
+  zone_missing: { key: 'setup.token.problem.zoneMissing', fix: 'zoneBranches' },
   other_account: { key: 'setup.token.problem.otherAccount', fix: 'newToken' },
   not_apex: { key: 'setup.token.problem.notApex', fix: 'editDomain' },
   account_choice: { key: 'setup.token.problem.accountChoice', fix: 'pickAccount' },
@@ -332,8 +339,14 @@ export function keepPicks(prev: Record<string, RuleDecision['action']>, rules: R
 export const USE_KEY: Record<Exclude<CloudflarePermission['use'], 'receiving'>, Key> = { sending: 'setup.permission.use.sending', forwarding: 'setup.permission.use.forwarding' };
 
 /** "Email Sending (Cloudflare 발송)" for each optional permission, joined in the screen's language. */
-export function optionalList(list: readonly CloudflarePermission[], t: (k: Key) => string, lang: string): string {
-  return list.map((p) => (p.use === 'receiving' ? p.group : `${p.group} (${t(USE_KEY[p.use])})`)).join(lang === 'ko' ? ' · ' : ', ');
+/**
+ * Permission names in one line, in both languages: a comma between names, so ' · ' keeps meaning the line's own
+ * parts (cause · next step) and a list never reads as several of them.
+ */
+export const permissionList = (names: readonly string[]) => names.join(', ');
+
+export function optionalList(list: readonly CloudflarePermission[], t: (k: Key) => string): string {
+  return permissionList(list.map((p) => (p.use === 'receiving' ? p.group : `${p.group} (${t(USE_KEY[p.use])})`)));
 }
 
 /** Permissions the token check found missing that only one feature needs (the check passed with a warning). */

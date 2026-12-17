@@ -83,6 +83,25 @@ Not deployed anywhere yet, so 0001 can still change; after the first release add
   (3,000/month included). Limits come from `GET /accounts/{a}/email/sending/limits`; the host refreshes them.
 - Email Routing: enabling adds and locks MX/SPF; existing rules are kept unless the person chooses to move them.
 - workers.dev blocks default library User-Agents: the host always sends `email-blast/<version>`.
+- The token template prefills 7 permissions (DNS at Edit, for the Resend records); Email Routing Rules is added by
+  hand, Email Sending and Email Routing Addresses are optional rows. The probe only reads, so a Read token where
+  Edit is needed passes it and fails on the first write, which the screen turns into token-edit steps.
+
+## Host automations (`packages/host/src/setup`)
+
+- **Resend domain** (`resend-dns.ts`, `spf.ts`): two stages in the UI. Stage 1 changes nothing and says what will
+  happen; its button creates the Resend domain (region us-east-1, fixed). Stage 2 lists the records Resend needs for
+  sending; only its button writes DNS, with a fingerprint of the listed plan (the host re-plans and writes nothing
+  if it differs). Rules: records are only ever added (POST), never changed or deleted; the apex MX is never
+  written; names must fall inside the domain; same name and type with other content is a conflict shown with a
+  copy button (TXT only for SPF-vs-SPF or a `_domainkey` name); an SPF conflict offers a merged value that is
+  never written by the app; an audit row is written before every Cloudflare or Resend call; verification is
+  requested only when nothing is left in conflict or failed. Resend values are unquoted at the boundary (GET
+  returns TXT in quotes).
+- **Local AI CLIs** (`../cli-path.ts`): the desktop reads the login shell's PATH once at startup (stdin closed,
+  own process group, SIGKILL on timeout) and merges the official install directories; only absolute directories
+  are kept and CLIs run by absolute path. On Windows a real `.exe` wins; an npm `.cmd` shim is reported, never run.
+  The Linux server (Docker) offers AI by API key only: the image has no CLI and no browser for its login.
 
 Research notes with sources: Cloudflare REST, packaging, notifications/Resend (kept outside the repo).
 
@@ -91,6 +110,8 @@ Research notes with sources: Cloudflare REST, packaging, notifications/Resend (k
 `app/` (boot, router, shell, pinned alert band), `components/ui/` (primitives), `features/<feature>/`
 (screens + hooks + copy), `lib/` (api clients, query hook, i18n core, format). Copy is ko/en per feature
 (`features/<feature>/copy.ts`), compact nouns, industry terms first, no 요/니다 endings.
+Every step a person takes on another site (Cloudflare, a registrar, BotFather, Discord, Resend, a terminal) is
+shown where it is needed with `components/StepGuide.tsx`: numbered steps, link buttons, copy buttons.
 Every fetch shows data, empty, or failure with retry. Mail HTML renders only in a sandboxed srcdoc iframe
 without scripts, remote images only after the person allows them.
 

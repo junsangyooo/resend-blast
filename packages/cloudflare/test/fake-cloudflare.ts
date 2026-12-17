@@ -42,6 +42,17 @@ export interface FakeZone {
   mx?: string[];
 }
 
+export interface FakeDnsRecord {
+  id: string;
+  type: string;
+  name: string;
+  content: string;
+  priority?: number;
+  proxied: boolean;
+  ttl?: number;
+  comment?: string;
+}
+
 export interface FakeOptions {
   token?: string;
   tokenKind?: 'user' | 'account';
@@ -99,6 +110,10 @@ export function createFakeCloudflare(opts: FakeOptions = {}) {
     limits: new Map<string, unknown>(),
     /** Path prefixes that fail with a 500 (to test failures mid-way). */
     broken: new Set<string>(),
+    /** DNS records per zone besides the apex MX of `zones[].mx` (created through the API or set by a test). */
+    dns: new Map<string, FakeDnsRecord[]>(),
+    /** Record names whose creation Cloudflare refuses (400), to test a write failing half-way. */
+    dnsRefuse: new Set<string>(),
   };
   const requests: Recorded[] = [];
 
@@ -160,7 +175,38 @@ export function createFakeCloudflare(opts: FakeOptions = {}) {
     if ((m = path.match(/^\/zones\/([^/]+)$/))) return { result: rawZone(zone(m[1])) };
     if ((m = path.match(/^\/zones\/([^/]+)\/dns_records$/))) {
       const z = zone(m[1]);
-      return page(z.mx.map((content, i) => ({ id: `mx${i}`, type: 'MX', name: z.name, content })), q);
+      const all: FakeDnsRecord[] = [...z.mx.map((content, i) => ({ id: `mx${i}`, type: 'MX', name: z.name, content, priority: 10, proxied: false })), ...(state.dns.get(z.id) ?? [])];
+      if (method === 'POST') {
+        // A Read-only DNS grant: listing works, writing is refused.
+        if (state.forbidden.has('DNS Write')) throw new Fail(403, 10000, 'Authentication error');
+        // `name` is the complete name; like Cloudflare, a name outside the zone gets the zone appended.
+        let name = String(body?.name ?? '').toLowerCase().replace(/\.$/, '');
+        if (name === '@') name = z.name;
+        if (name !== z.name && !name.endsWith(`.${z.name}`)) name = `${name}.${z.name}`;
+        if (state.dnsRefuse.has(name)) throw new Fail(400, 9005, 'Content for record is invalid.');
+        if (!['MX', 'TXT', 'CNAME', 'A', 'AAAA'].includes(body.type)) throw new Fail(400, 9004, 'This record type is not supported by the fake.');
+        if (body.proxied === true && !['A', 'AAAA', 'CNAME'].includes(body.type)) throw new Fail(400, 9004, 'This record type cannot be proxied.');
+        if (body.type === 'MX' && !(Number.isInteger(body.priority) && body.priority >= 0 && body.priority <= 65535)) throw new Fail(400, 9100, 'MX records need a priority.');
+        let content = String(body.content ?? '');
+        if (body.type === 'TXT') {
+          // Quoted character strings of at most 255 bytes each (RFC 1035); unquoted text is quoted, as Cloudflare does.
+          const quoted = /^"(?:[^"\\]|\\.)*"(?:\s+"(?:[^"\\]|\\.)*")*$/.test(content.trim());
+          if (!quoted && content.includes('"')) throw new Fail(400, 9005, 'Content for TXT record is invalid: inconsistent quotation marks.');
+          if (!quoted) content = `"${content}"`;
+          const strings = (content.match(/"((?:[^"\\]|\\.)*)"/g) ?? []).map((q) => q.slice(1, -1).replace(/\\(.)/g, '$1'));
+          if (strings.some((x) => new TextEncoder().encode(x).length > 255)) throw new Fail(400, 9005, 'Content for TXT record is invalid: a string is longer than 255 bytes.');
+        }
+        const plain = (r: { type: string; content: string }) => (r.type === 'TXT' ? (r.content.match(/"((?:[^"\\]|\\.)*)"/g)?.map((q) => q.slice(1, -1)).join('') ?? r.content) : r.content.toLowerCase());
+        const same = all.filter((r) => r.name === name);
+        if (same.some((r) => r.type === body.type && plain(r) === plain({ type: body.type, content }))) throw new Fail(400, 81058, 'An identical record already exists.');
+        if (body.type === 'CNAME' ? same.length > 0 : same.some((r) => r.type === 'CNAME')) throw new Fail(400, 81053, 'A CNAME record with that host already exists.');
+        const rec: FakeDnsRecord = { id: uid('rec'), type: body.type, name, content, priority: body.priority, proxied: body.proxied === true, ttl: body.ttl, comment: body.comment };
+        state.dns.set(z.id, [...(state.dns.get(z.id) ?? []), rec]);
+        return { result: rec };
+      }
+      const name = q.get('name')?.toLowerCase();
+      const type = q.get('type');
+      return page(all.filter((r) => (!name || r.name === name) && (!type || r.type === type)), q);
     }
     // D1
     if ((m = path.match(/^\/accounts\/([^/]+)\/d1\/database$/))) {

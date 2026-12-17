@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, KeyRound, RefreshCw } from 'lucide-react';
 import type { TokenCheck } from '@email-blast/api';
+import { StepGuide, type GuideStep } from '../../components/StepGuide';
 import { Button, Field, Input, Select } from '../../components/ui';
 import { host, openExternal } from '../../lib/api';
 import { errorKey } from '../../lib/errors';
 import { useT } from '../../lib/i18n';
 import { CopyButton, StatusLine } from '../settings/parts';
 import { useSession } from '../../app/session';
-import { TOKEN_PROBLEM, levelKey, optionalList, optionalMissing, stepNumber, tokenListUrl, tokenTemplateUrl, zoneNotice } from './wizard';
+import { DomainMoveGuide } from './guides';
+import { ADD_DOMAIN_URL, TOKEN_PROBLEM, levelKey, optionalList, optionalMissing, permissionList, stepNumber, tokenListUrl, tokenTemplateUrl, zoneNotice } from './wizard';
 
 export interface TokenFormProps {
   /** The setup domain: picks the account that holds it. null = the token's only account, or ask. */
@@ -25,7 +27,7 @@ export interface TokenFormProps {
  * permissions), new token (template link), retry, or the account picker when the token reaches several accounts.
  */
 export function TokenForm({ domain, onPassed, connectedNote, onDnsPending }: TokenFormProps) {
-  const { t, lang } = useT();
+  const { t } = useT();
   const { config } = useSession();
   const [token, setToken] = useState('');
   const [accountId, setAccountId] = useState('');
@@ -65,9 +67,19 @@ export function TokenForm({ domain, onPassed, connectedNote, onDnsPending }: Tok
       {t('common.retry')}
     </Button>
   );
+  const r2Missing = result?.r2Enabled === false && !!result.r2Url;
+  const r2Step: GuideStep | null = r2Missing ? { text: t('setup.r2.step.open'), fact: t('setup.r2.step.openFact'), link: { label: t('setup.r2.open'), url: result!.r2Url } } : null;
+  // A fix done in Cloudflare keeps the same token value: check it again, no new paste.
+  const recheck = (
+    <span>
+      <Button size="sm" icon={RefreshCw} onClick={() => void check()} loading={busy}>
+        {t('setup.token.recheck')}
+      </Button>
+    </span>
+  );
 
   const problem = result && !result.ok && result.problem ? TOKEN_PROBLEM[result.problem] : null;
-  const missing = result?.missing.map((m) => `${m.group} ${t(levelKey(m.level))}`).join(', ') ?? '';
+  const missing = result ? permissionList(result.missing.map((m) => `${m.group} ${t(levelKey(m.level))}`)) : '';
   const optional = result ? optionalMissing(result) : [];
   const notice = result?.ok ? zoneNotice(result) : null;
   const zone = result?.zones.find((z) => z.id === result.zoneId);
@@ -112,36 +124,15 @@ export function TokenForm({ domain, onPassed, connectedNote, onDnsPending }: Tok
             <StatusLine tone={dnsPending ? 'warning' : 'success'}>
               {dnsPending && domain ? t('setup.token.dnsInactive', { domain }) : domain ? t('setup.token.connected', { domain }) : t('setup.token.connectedNoDomain')}
             </StatusLine>
+            {/* At the registrar: DNSSEC off first (on, the domain stops resolving), then Cloudflare's name servers. */}
             {dnsPending && zone ? (
-              <div className="flex flex-col gap-inline rounded-card bg-bg-warning p-control text-body-sm">
-                <StatusLine
-                  tone="warning"
-                  action={
-                    <Button size="sm" icon={RefreshCw} onClick={() => void check()} loading={busy}>
-                      {t('setup.token.recheck')}
-                    </Button>
-                  }
-                >
-                  {t('setup.token.dnsOutside')}
-                </StatusLine>
-                {zone.nameServers.length ? (
-                  <div className="flex flex-col gap-tight">
-                    <span className="text-caption text-text-muted">{t('setup.token.nameServers')}</span>
-                    <ul className="font-code text-caption">
-                      {zone.nameServers.map((ns) => (
-                        <li key={ns}>{ns}</li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : null}
-                <span className="text-caption text-text-muted">{t('setup.token.dnsWait')}</span>
-              </div>
+              <DomainMoveGuide nameServers={zone.nameServers} wait={t('setup.token.dnsWait')} recheck={recheck} />
             ) : null}
             {notice === 'other_mail' ? <StatusLine tone="warning">{t('setup.token.otherMail', { n: stepNumber('receiving') })}</StatusLine> : null}
             {/* Passed without a permission only one feature needs: named, so it is no surprise when that feature asks. */}
             {optional.length ? (
               <StatusLine tone="muted" action={editToken}>
-                {t('setup.token.optionalMissing', { list: optionalList(optional, t, lang) })}
+                {t('setup.token.optionalMissing', { list: optionalList(optional, t) })}
               </StatusLine>
             ) : null}
           </>
@@ -154,12 +145,6 @@ export function TokenForm({ domain, onPassed, connectedNote, onDnsPending }: Tok
             tone="error"
             action={
               <>
-                {problem.fix === 'editToken' ? (
-                  <>
-                    {editToken}
-                    {newToken}
-                  </>
-                ) : null}
                 {problem.fix === 'newToken' ? newToken : null}
                 {problem.fix === 'retry' ? retry : null}
                 {result?.problem === 'network' ? (
@@ -176,17 +161,40 @@ export function TokenForm({ domain, onPassed, connectedNote, onDnsPending }: Tok
         ) : null}
 
         {/* R2 is a separate fix: shown with a passing check and next to a permission problem alike. */}
-        {result?.r2Enabled === false && result.r2Url ? (
-          <StatusLine
-            tone="warning"
-            action={
-              <Button size="sm" icon={ExternalLink} onClick={() => openExternal(result.r2Url!)}>
-                {t('setup.r2.open')}
-              </Button>
-            }
-          >
-            {t('setup.r2.notice')}
-          </StatusLine>
+        {r2Missing ? <StatusLine tone="warning">{t('setup.r2.notice')}</StatusLine> : null}
+
+        {/* Missing permissions: the same token, edited in Cloudflare, then checked again (R2 joins in when it is off too: one check for both). */}
+        {problem?.fix === 'editToken' ? (
+          <StepGuide
+            label={t('setup.token.editSteps')}
+            steps={[
+              { text: t(result?.tokenKind === 'account' ? 'setup.token.editStep.openAccount' : 'setup.token.editStep.open'), link: { label: t('setup.run.editToken'), url: tokenListUrl(result?.tokenKind ?? null) } },
+              // How to add a row is on step 3 of the guide above, on the same screen.
+              { text: t('setup.token.editStep.add') },
+              { text: t('setup.token.editStep.save') },
+              ...(r2Step ? [r2Step] : []),
+              { text: t('setup.token.editStep.recheck'), more: recheck },
+            ]}
+          />
+        ) : r2Step ? (
+          <StepGuide label={t('setup.r2.steps')} steps={[r2Step, { text: t('setup.token.editStep.recheck'), more: recheck }]} />
+        ) : null}
+
+        {/* The domain is not in the token's account: another account, or not on Cloudflare at all. */}
+        {problem?.fix === 'zoneBranches' ? (
+          <StepGuide
+            choices
+            label={t('setup.token.zoneMissing.label')}
+            steps={[
+              { text: t('setup.token.zoneMissing.otherAccount'), link: { label: t('setup.token.newToken'), url: tokenTemplateUrl() } },
+              {
+                text: t('setup.token.zoneMissing.notAdded', { domain: domain ?? '' }),
+                fact: t('setup.token.zoneMissing.notAddedFact'),
+                link: { label: t('setup.token.zoneMissing.howTo'), url: ADD_DOMAIN_URL },
+                more: recheck,
+              },
+            ]}
+          />
         ) : null}
 
         {result?.problem === 'account_choice' ? (

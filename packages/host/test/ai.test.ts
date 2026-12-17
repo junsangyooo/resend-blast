@@ -1,3 +1,6 @@
+import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CliStatusView, DraftEmailResult, MessageDetail, ReplyDraftResult, Settings } from '@email-blast/api';
 import type { AiRunner } from '@email-blast/ai';
@@ -23,6 +26,11 @@ vi.mock('@email-blast/ai/cli', async (importOriginal) => {
     },
   };
 });
+
+/** The CLI folder these hosts search: `claude` is there, `codex` is not (the stand-ins above never run it). */
+const CLI_BIN = mkdtempSync(join(tmpdir(), 'eb-ai-cli-'));
+writeFileSync(join(CLI_BIN, 'claude'), '#!/bin/sh\nexit 0\n');
+chmodSync(join(CLI_BIN, 'claude'), 0o755);
 
 const MODEL = 'claude-sonnet-5-5';
 const WORKER = 'https://worker.example.com';
@@ -97,6 +105,7 @@ function host(opts: { state?: object | null; key?: string | null; fetch?: typeof
     state: memoryStore(opts.state === null ? {} : { [STATE.ai]: JSON.stringify(opts.state ?? { via: 'api', provider: 'anthropic', model: MODEL, cli: null }) }),
     resources: { workerDir: '/nonexistent', migrationsDir: '/nonexistent', agentDir: '/nonexistent' },
     worker: { url: WORKER, token: 'test-token' },
+    cliDirs: Promise.resolve([CLI_BIN]),
     fetch: opts.fetch ?? worker.fetch,
   };
   const app = createHostApp(deps);
@@ -189,12 +198,19 @@ describe('/host/ai', () => {
       text: 'CLI reply',
       usage: { via: 'cli', provider: 'anthropic', model: 'claude-haiku-5-5', inputTokens: 10, outputTokens: 5, costUsd: null },
     });
-    expect(cli.runs[0]!.target).toEqual({ id: 'claude-code', model: 'claude-haiku-5-5' });
+    // Run by its absolute path in the folders searched, not by name through PATH.
+    expect(cli.runs[0]!.target).toEqual({ id: 'claude-code', command: join(CLI_BIN, 'claude'), model: 'claude-haiku-5-5' });
     expect(cli.runs[0]!.prompt).toContain('Can 12 of us join?');
     expect(cli.runs[0]!.prompt).toContain('Our workshop is on Dec 20.');
     expect(cli.runs[0]!.prompt).toContain('Be brief');
     // A CLI runs on the person's subscription: nothing is reported.
     expect(h.worker.paths.sort()).toEqual(['/api/messages/m2', '/api/messages/m2/raw', '/api/settings', '/api/threads/t1']);
+  });
+
+  it("a CLI saved with no model ID runs the CLI's default model: no model is passed", async () => {
+    const h = host({ state: { via: 'cli', provider: 'anthropic', model: null, cli: 'claude-code' } });
+    expect((await h.post('/host/ai/reply-draft', { via: 'cli', messageId: 'm2' })).status).toBe(200);
+    expect(cli.runs[0]!.target).toEqual({ id: 'claude-code', command: join(CLI_BIN, 'claude') });
   });
 
   it('POST /reply-draft with the API key reports its usage; a failed report never fails the answer', async () => {

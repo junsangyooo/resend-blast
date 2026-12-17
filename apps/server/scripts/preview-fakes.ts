@@ -7,7 +7,7 @@
  */
 import type { CliStatusView, Connections, MessageSummary, SetupState } from '@email-blast/api';
 import { SECRET, STATE, createHostApp } from '@email-blast/host';
-import { CF_TOKEN, WORKER_URL, connectCloudflare, createFakes, provisionAll, type Fakes } from '../../../packages/host/test/setup-fakes.ts';
+import { CF_TOKEN, RESEND_KEY, WORKER_URL, connectCloudflare, createFakes, provisionAll, type Fakes } from '../../../packages/host/test/setup-fakes.ts';
 import type { FakeOptions } from '../../../packages/cloudflare/test/fake-cloudflare.ts';
 
 export const SCENARIOS = [
@@ -40,6 +40,13 @@ export const SCENARIOS = [
   'settings',
   /** Set up, but the Worker refuses this device's token (revoked from another device). */
   'revoked',
+  /**
+   * Set up with Resend connected and no domain in the Resend account yet; example.com's zone already holds another
+   * SPF on send.example.com (a conflict). Each DNS write takes 1.5 s here, so the progress can be seen.
+   */
+  'resend-dns',
+  /** resend-dns with a Cloudflare token whose DNS permission is Read only (made before the template had Edit). */
+  'resend-dns-readonly',
 ] as const;
 export type Scenario = (typeof SCENARIOS)[number];
 
@@ -50,7 +57,15 @@ function options(s: Scenario): FakeOptions {
   if (s === 'token-dns') return { zones: [{ ...ZONE, status: 'pending' }] };
   if (s === 'other-mail') return { zones: [{ ...ZONE, mx: ['mx1.mail.example.net', 'mx2.mail.example.net'] }] };
   if (s === 'settings') {
-    return { zones: [ZONE, { id: 'zone2', name: 'example.net', accountId: 'acc1', mx: ['mx1.mail.example.net'] }, { id: 'zone3', name: 'example.org', accountId: 'acc1' }] };
+    return {
+      zones: [
+        ZONE,
+        { id: 'zone2', name: 'example.net', accountId: 'acc1', mx: ['mx1.mail.example.net'] },
+        { id: 'zone3', name: 'example.org', accountId: 'acc1' },
+        // Name servers not moved yet: Settings › Domains shows the registrar steps.
+        { id: 'zone4', name: 'shop.example', accountId: 'acc1', status: 'pending' as const },
+      ],
+    };
   }
   return {};
 }
@@ -105,9 +120,14 @@ export async function createPreview(scenario: Scenario, step?: number): Promise<
       if (auth !== `Bearer ${await f.deps.secrets.get(SECRET.workerToken)}`) return json({ error: { code: 'unauthorized', message: 'Invalid token' } }, 401);
       return json(await connections(f, scenario));
     }
+    if (scenario.startsWith('resend-dns') && url.origin === 'https://api.cloudflare.com' && url.pathname.endsWith('/dns_records') && (init?.method ?? 'GET').toUpperCase() === 'POST') {
+      await new Promise((r) => setTimeout(r, 1500));
+    }
     return providerFetch(input, init);
   }) as typeof fetch;
-  const app = createHostApp({ ...f.deps, fetch: fetchImpl });
+  // PREVIEW_MODE=server: the screens as the Linux server build shows them (AppConfig.mode).
+  const build = process.env.PREVIEW_MODE === 'server' ? ({ mode: 'server', platform: 'linux' } as const) : {};
+  const app = createHostApp({ ...f.deps, ...build, fetch: fetchImpl });
   const host = { fetch: (req: Request) => (new URL(req.url).pathname === '/host/ai/cli' ? json(CLI_VIEW) : app.fetch(req)) };
 
   // Like PUT /host/setup/state: the host-owned `provisioned` list stays.
@@ -167,6 +187,15 @@ export async function createPreview(scenario: Scenario, step?: number): Promise<
       f.worker.settings.ai.provider = 'anthropic';
       f.worker.settings.ai.model = 'claude-sonnet-4-5';
       f.worker.settings.notify.discord = { channelId: '100000000000000001', approverId: null };
+      break;
+    case 'resend-dns':
+    case 'resend-dns-readonly':
+      await provisionAll(f);
+      await f.deps.state.delete(STATE.setup);
+      f.resend.domains = [];
+      f.cf.state.dns.set('zone1', [{ id: 'own-spf', type: 'TXT', name: 'send.example.com', content: '"v=spf1 include:_spf.example.net ~all"', proxied: false }]);
+      if (scenario === 'resend-dns-readonly') f.cf.state.forbidden.add('DNS Write');
+      await (await f.req('/host/connections/resend', { method: 'PUT', body: { key: RESEND_KEY, plan: { daily: 100, monthly: 3000 } } })).text();
       break;
     case 'test':
     case 'optional':

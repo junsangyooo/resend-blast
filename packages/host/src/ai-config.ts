@@ -8,7 +8,8 @@ import { STATE } from './keys.ts';
 export interface AiHostConfig {
   via: AiConnectInput['via'];
   provider: AiConnectInput['provider'];
-  model: string;
+  /** Null: a CLI with no model named runs its own default (an API key always has one). */
+  model: string | null;
   cli: NonNullable<AiConnectInput['cli']> | null;
 }
 

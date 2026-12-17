@@ -1,7 +1,8 @@
 /**
  * Settings › Domains (/host/domains): the account's zones and what each can do, add (receiving setup for
  * that zone only, NDJSON), remove (put back the previous catch-all and the rules moved into the app; stored
- * mail stays), the copy to the replaced catch-all's addresses, Cloudflare sending.
+ * mail stays), the copy to the replaced catch-all's addresses, Cloudflare sending, and Resend's DNS records
+ * written for a connected domain (setup/resend-dns.ts).
  */
 import { Hono } from 'hono';
 import type { DomainAddInput, DomainCopyInput, DomainOption, DomainRemoveResult, Ok, SendingDomainStatus } from '@email-blast/api';
@@ -31,6 +32,7 @@ import { provision } from '../setup/provision.ts';
 import { forwardsOf, readAllRouting, readRouting, routingDelete, routingWrite } from '../setup/routing-store.ts';
 import { cfSendingWrite, cfStateOf, resendStateFor, resendStates, syncResendDomains, type ResendStates } from '../setup/sending.ts';
 import { inspectZones, optionState } from '../setup/zones.ts';
+import { applyResendDns, readResendDns, registerResendDomain, startResendDns } from '../setup/resend-dns.ts';
 
 export const domainRoutes = new Hono<HostEnv>();
 
@@ -77,7 +79,10 @@ domainRoutes.get('/', async (c) => {
   };
   const options: DomainOption[] = zones.map((z) => {
     const row = rowFor(rows, z);
-    return row ? { zoneId: z.id, name: z.name, state: 'active', ...connected(row) } : { zoneId: z.id, name: z.name, state: optionState(z, inspections[open.indexOf(z)]) };
+    if (row) return { zoneId: z.id, name: z.name, state: 'active', ...connected(row) };
+    const state = optionState(z, inspections[open.indexOf(z)]);
+    // Not active yet: the screen shows the registrar steps with these values.
+    return state === 'dns_outside' ? { zoneId: z.id, name: z.name, state, nameServers: z.nameServers } : { zoneId: z.id, name: z.name, state };
   });
   // Rows the token cannot list: another account, a narrower token, or a subdomain mail arrived for.
   for (const r of rows) {
@@ -236,4 +241,41 @@ domainRoutes.get('/:zoneId/sending', async (c) => {
   }
   if (!status) throw new HostError('not_found', `${zone.name} is not onboarded for sending`, 404);
   return c.json(status);
+});
+
+// ── Resend DNS (setup/resend-dns.ts) ──────────────────────────────────────
+
+/** A connected domain's Resend setup as it is: Resend's status and each record against the zone (writes nothing in DNS). */
+domainRoutes.get('/:zoneId/resend', async (c) => {
+  const deps = c.get('deps');
+  const acct = await account(deps);
+  const zone = await accountZone(acct, c.req.param('zoneId'));
+  const row = await connectedRow(deps, acct, zone);
+  return c.json(await readResendDns(deps, acct, zone, row.domain));
+});
+
+/** Register the domain with Resend (the first step's button; the one there is kept): the plan with its records. */
+domainRoutes.post('/:zoneId/resend/prepare', async (c) => {
+  const deps = c.get('deps');
+  const acct = await account(deps);
+  const zone = await accountZone(acct, c.req.param('zoneId'));
+  const row = await connectedRow(deps, acct, zone);
+  return c.json(await registerResendDomain(deps, acct, zone, row.domain));
+});
+
+/**
+ * Write the missing sending records of the confirmed plan and ask Resend to verify (NDJSON, ResendDnsEvent). The
+ * plan is read again: when it is not the confirmed one (`fingerprint`), `plan_changed` and nothing written. Run
+ * again, it adds only what is missing.
+ */
+domainRoutes.post('/:zoneId/resend/apply', async (c) => {
+  const deps = c.get('deps');
+  const b = await readBody<{ fingerprint?: unknown }>(c.req);
+  if (typeof b.fingerprint !== 'string' || !/^[0-9a-f]{32}$/.test(b.fingerprint)) throw new HostError('invalid', 'fingerprint: the confirmed plan', 400);
+  const acct = await account(deps);
+  const zone = await accountZone(acct, c.req.param('zoneId'));
+  const row = await connectedRow(deps, acct, zone);
+  const start = await startResendDns(deps, acct, zone, row.domain);
+  if (!start.detail && start.plan.fingerprint === b.fingerprint) throw new HostError('conflict', `${row.domain} is not registered with Resend yet`, 409);
+  return ndjson(applyResendDns(deps, acct, zone, start, b.fingerprint));
 });

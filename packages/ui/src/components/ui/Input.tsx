@@ -20,7 +20,7 @@ export interface InputProps extends Omit<ComponentPropsWithRef<'input'>, 'size'>
 export function Input({ invalid, icon: Icon, size = 'md', subtle = false, className, id, required, 'aria-describedby': describedBy, ...rest }: InputProps) {
   const control = useFieldControl({ id, invalid, required, 'aria-describedby': describedBy });
   return (
-    <div className={cx('flex items-center gap-inline px-control', size === 'sm' ? 'h-8' : 'h-[38px]', BOX, subtle ? 'bg-bg-subtle' : 'bg-bg-default', className)}>
+    <div data-control-box className={cx('flex items-center gap-inline px-control', size === 'sm' ? 'h-8' : 'h-[38px]', BOX, subtle ? 'bg-bg-subtle' : 'bg-bg-default', className)}>
       {Icon ? <Icon size={16} strokeWidth={1.75} className="shrink-0 text-icon-default" aria-hidden /> : null}
       <input {...control} className={cx(CONTROL, 'h-full')} {...rest} />
     </div>
@@ -34,7 +34,7 @@ export interface TextareaProps extends ComponentPropsWithRef<'textarea'> {
 export function Textarea({ invalid, className, id, required, rows = 4, 'aria-describedby': describedBy, ...rest }: TextareaProps) {
   const control = useFieldControl({ id, invalid, required, 'aria-describedby': describedBy });
   return (
-    <div className={cx('flex bg-bg-default px-control py-inline', BOX, className)}>
+    <div data-control-box className={cx('flex bg-bg-default px-control py-inline', BOX, className)}>
       <textarea {...control} rows={rows} className={cx(CONTROL, 'resize-y')} {...rest} />
     </div>
   );
@@ -49,7 +49,7 @@ export interface SelectProps extends Omit<ComponentPropsWithRef<'select'>, 'size
 export function Select({ invalid, size = 'md', className, id, required, 'aria-describedby': describedBy, children, ...rest }: SelectProps) {
   const control = useFieldControl({ id, invalid, required, 'aria-describedby': describedBy });
   return (
-    <div className={cx('relative flex items-center bg-bg-default', size === 'sm' ? 'h-8' : 'h-[38px]', BOX, className)}>
+    <div data-control-box className={cx('relative flex items-center bg-bg-default', size === 'sm' ? 'h-8' : 'h-[38px]', BOX, className)}>
       <select {...control} className={cx(CONTROL, 'h-full appearance-none pl-control pr-8')} {...rest}>
         {children}
       </select>

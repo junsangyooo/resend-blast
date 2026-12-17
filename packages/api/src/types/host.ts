@@ -60,7 +60,8 @@ const PERMISSIONS = [
   { group: 'Zone', level: 'Read', scope: 'zone', use: 'receiving' },
   { group: 'Zone Settings', level: 'Edit', scope: 'zone', use: 'receiving' },
   { group: 'Email Routing Rules', level: 'Edit', scope: 'zone', use: 'receiving' },
-  { group: 'DNS', level: 'Read', scope: 'zone', use: 'receiving' },
+  // Edit: the Resend setup adds its records to the zone (setup/resend-dns.ts); receiving only reads.
+  { group: 'DNS', level: 'Edit', scope: 'zone', use: 'receiving' },
 ] as const satisfies readonly (Omit<CloudflarePermission, 'group'> & { group: string })[];
 export const CLOUDFLARE_PERMISSIONS: readonly CloudflarePermission[] = PERMISSIONS;
 /** A permission group name from the list above: a typo in a consumer does not compile. */
@@ -317,6 +318,8 @@ export interface DomainOption {
   copyFrom?: string[];
   /** Connected domains only: addresses whose own routing rule was moved into the app (put back on removal). */
   moved?: string[];
+  /** dns_outside only: the name servers Cloudflare assigned the zone, set at the registrar to activate it. */
+  nameServers?: string[];
 }
 
 /** POST /host/domains/:zoneId/remove. */
@@ -344,6 +347,103 @@ export interface SendingDomainStatus {
   errors: string[];
 }
 
+/**
+ * One DNS record Resend needs for a domain, against the zone as it is now:
+ *  - add: nothing under that name and type yet, the app adds it;
+ *  - present: the same record is there already;
+ *  - conflict: a record there clashes (another MX or CNAME value, a CNAME on the name, a second SPF, another key on
+ *    a DKIM selector; any other TXT is not a clash). The app never changes it: the person fixes it by hand with
+ *    `merged` (SPF) or `value`;
+ *  - skipped: never written by the app (the domain's own MX, which is the app's receiving, or a name outside the zone).
+ */
+export type ResendRecordState = 'add' | 'present' | 'conflict' | 'skipped';
+
+/**
+ * Why a record is skipped, or what kind of conflict it is, when the screen says more than the state:
+ *  - optional: not needed to send (tracking, Forge, receiving): never written, never blocks the verification;
+ *  - outside: the name is not inside the domain (never written);
+ *  - type: a record type the app does not write (only MX, TXT, CNAME);
+ *  - apex_mx: an MX on the domain itself, which is the app's receiving (never touched);
+ *  - spf_multiple: two or more SPF records on the name already (they break each other): merge them into one;
+ *  - quotes: a TXT value with quote marks left after its quoted strings are read (never written: it would not be the
+ *    value Resend checks for).
+ */
+export type ResendRecordReason = 'optional' | 'outside' | 'type' | 'apex_mx' | 'spf_multiple' | 'quotes';
+
+export interface ResendDnsRecord {
+  /** Resend's label: SPF, DKIM, Tracking… */
+  purpose: string;
+  type: string;
+  /** Full name, zone included (as Resend gave it when it is outside the domain). */
+  name: string;
+  value: string;
+  /** MX only. */
+  priority: number | null;
+  state: ResendRecordState;
+  /** A sending record (SPF, DKIM): the verification is requested only when every one of them is in DNS. */
+  required: boolean;
+  reason?: ResendRecordReason;
+  /** conflict: the values the zone holds there (left as they are). */
+  existing: string[];
+  /**
+   * SPF conflict only: the existing SPF with Resend's mechanisms added, for the person to paste over theirs (the app
+   * never writes it); null when that merge is not safe to suggest (redirect=, the same include already there, more
+   * than 10 lookups, `+all`, a term after `all`, a malformed term, two SPF records): merged by hand. Absent on every
+   * other record.
+   */
+  merged?: string | null;
+}
+
+/** GET /host/domains/:zoneId/resend, POST …/resend/prepare: a connected domain's Resend setup. */
+export interface ResendDnsPlan {
+  zoneId: string;
+  domain: string;
+  /** false: the connected Resend account does not have the domain yet (GET only; prepare adds it). */
+  inResend: boolean;
+  /** Resend's domain status: not_started, pending, verified, partially_verified, partially_failed, failed, temporary_failure. */
+  status: string | null;
+  region: string | null;
+  records: ResendDnsRecord[];
+  /**
+   * What applying this plan would write: apply takes it back and writes nothing when the plan read again differs
+   * (the zone or Resend changed since the confirm): the `plan_changed` event then brings the fresh plan.
+   */
+  fingerprint: string;
+}
+
+/** POST /host/domains/:zoneId/resend/apply: the fingerprint of the plan the person confirmed. */
+export interface ResendDnsApplyInput {
+  fingerprint: string;
+}
+
+/**
+ * POST /host/domains/:zoneId/resend/apply (NDJSON): `plan` first (what will be written), one `record` per
+ * record of the plan as it is handled, then `done` with the plan read again. A retry adds only what is missing.
+ * `plan_changed` instead (and nothing written) when the plan read now is not the one confirmed.
+ */
+export type ResendDnsEvent =
+  | { type: 'plan'; plan: ResendDnsPlan }
+  | { type: 'plan_changed'; plan: ResendDnsPlan }
+  | {
+      type: 'record';
+      index: number;
+      result: 'added' | 'present' | 'conflict' | 'skipped' | 'failed';
+      /**
+       * failed: permission = the Cloudflare token cannot edit DNS; refused = Cloudflare refused the record;
+       * audit = the audit log could not be written first, so nothing was written; error = anything else.
+       */
+      problem?: 'permission' | 'refused' | 'audit' | 'error';
+      diagnostic?: string;
+    }
+  | {
+      type: 'done';
+      plan: ResendDnsPlan;
+      verifyRequested: boolean;
+      /** The verification request was due but did not go out (audit = its audit row could not be written first). */
+      verifyProblem?: 'audit' | 'error';
+    }
+  | { type: 'error'; message: string };
+
 // ── Connections ─────────────────────────────────────────────────────────
 
 export interface ResendConnectInput {
@@ -360,6 +460,7 @@ export interface ResendConnectInput {
 export interface AiConnectInput {
   via: AiVia;
   provider: AiProvider;
+  /** Required for via 'api'. Via 'cli': empty runs the CLI's own default model. */
   model: string;
   /** Required for via 'api'. */
   key?: string;
@@ -417,12 +518,25 @@ export interface DiscordConnectResult {
   interactionsUrl: string;
 }
 
+/** GET /host/connections/discord: the Interactions Endpoint URL, shown on the connected card. */
+export interface DiscordHostState {
+  interactionsUrl: string;
+}
+
+/**
+ * Why a detected CLI cannot be picked: status codes the screen maps to copy (every one, like the alert codes).
+ * cli_npm_shim = on Windows only npm's .cmd shim was found (not run); cli_check_failed = found, but the status
+ * check could not start it.
+ */
+export const CLI_PROBLEMS = ['cli_missing', 'cli_login_required', 'cli_npm_shim', 'cli_check_failed'] as const;
+export type CliProblem = (typeof CLI_PROBLEMS)[number];
+
 export interface CliStatusView {
   id: CliId;
   installed: boolean;
   signedIn: boolean | null;
   version: string | null;
-  problem: string | null;
+  problem: CliProblem | null;
 }
 
 // ── AI work a person starts ─────────────────────────────────────────────

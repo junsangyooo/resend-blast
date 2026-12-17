@@ -36,6 +36,7 @@ function zoneProbes(zone: { id: string; name: string }): [CloudflarePermissionGr
   return [
     ['Zone Settings', (cf) => cf.get(`/zones/${zone.id}/email/routing`)],
     ['Email Routing Rules', (cf) => cf.get(`/zones/${zone.id}/email/routing/rules`, { per_page: 5 })],
+    // A read: a token with DNS Read only passes here and fails on the Resend setup's first record write, which says so.
     ['DNS', (cf) => cf.get(`/zones/${zone.id}/dns_records`, { type: 'MX', per_page: 5 })],
   ];
 }

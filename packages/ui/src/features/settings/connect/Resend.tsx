@@ -1,14 +1,16 @@
 import { useState } from 'react';
-import { ExternalLink, KeyRound } from 'lucide-react';
+import { KeyRound } from 'lucide-react';
 import { RESEND_FREE_PLAN, isResendKey } from '@email-blast/api';
+import { StepGuide } from '../../../components/StepGuide';
 import { Badge, Button, ConfirmDialog, Field, Input, Select } from '../../../components/ui';
-import { host, openExternal } from '../../../lib/api';
+import { host } from '../../../lib/api';
 import { errorKey } from '../../../lib/errors';
 import { useT } from '../../../lib/i18n';
 import { count } from '../../../lib/format';
 import { useReloadAfterConnect, useSettingsData } from '../data';
 import { parseCount } from '../form';
 import { Card, ConnectionAlert, StatusLine } from '../parts';
+import { ResendDomains } from './ResendDns';
 
 /** Resend's free plan (structure-draft §3): the preset most people pick. Other plans are typed in. */
 export const RESEND_FREE = RESEND_FREE_PLAN;
@@ -29,8 +31,9 @@ export function parsePlan(p: PlanInput): { daily: number | null; monthly: number
 }
 
 /**
- * Resend: key + plan limits (Resend has no limits API, so the person picks the plan). Connected: domains and
- * their verification, change key, disconnect. Connecting also picks Resend as the sending method (host).
+ * Resend: key (with the steps to get one) + plan limits (Resend has no limits API, so the person picks the plan).
+ * Connected: the connected domains and their Resend state, each set up in Resend from here (ResendDns.tsx),
+ * change key, disconnect. Connecting also picks Resend as the sending method (host).
  * `planLine`: show the saved limits once connected (off where the screen edits them itself: Settings › Sending).
  */
 export function ResendConnect({ onConnected, planLine = true }: { onConnected?: () => void; planLine?: boolean }) {
@@ -94,19 +97,7 @@ export function ResendConnect({ onConnected, planLine = true }: { onConnected?: 
       {connected && state ? (
         <div className="flex flex-col gap-tight text-body-sm">
           <ConnectionAlert alert={state.alert} />
-          {state.domains.length ? (
-            <ul className="flex flex-wrap gap-inline">
-              {state.domains.map((d) => (
-                <li key={d.name}>
-                  <Badge tone={d.verified ? 'success' : 'warning'}>
-                    {d.name} · {d.verified ? t('settings.resend.verified') : t('settings.resend.unverified')}
-                  </Badge>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <StatusLine tone="warning">{t('settings.resend.noDomains')}</StatusLine>
-          )}
+          <ResendDomains onChanged={reload} />
           {planLine && savedPlan ? (
             <span className="text-caption text-text-muted">
               {t('settings.resend.planLine', {
@@ -120,19 +111,15 @@ export function ResendConnect({ onConnected, planLine = true }: { onConnected?: 
 
       {showForm ? (
         <div className="flex flex-col gap-block">
-          <Field
-            label={t('settings.resend.key')}
-            hint={
-              <span className="flex flex-wrap items-center gap-x-inline">
-                {t('settings.resend.keyHint')}
-                <button type="button" className="inline-flex items-center gap-tight font-medium text-accent-hover hover:underline" onClick={() => openExternal(RESEND_KEYS_URL)}>
-                  {t('settings.resend.keysPage')}
-                  <ExternalLink size={12} aria-hidden />
-                </button>
-              </span>
-            }
-            error={tried && !keyOk ? t('settings.resend.keyInvalid') : undefined}
-          >
+          <StepGuide
+            label={t('settings.resend.guide')}
+            steps={[
+              { text: t('settings.resend.step1'), link: { label: t('settings.resend.open'), url: RESEND_KEYS_URL } },
+              { text: t('settings.resend.step2'), fact: t('settings.resend.step2Fact') },
+              { text: t('settings.resend.step3') },
+            ]}
+          />
+          <Field label={t('settings.resend.key')} error={tried && !keyOk ? t('settings.resend.keyInvalid') : undefined}>
             <Input
               icon={KeyRound}
               type="password"

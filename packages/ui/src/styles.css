@@ -89,6 +89,11 @@ body {
   outline-offset: 1px;
 }
 
+/* Text inputs, text areas and selects draw focus on their box (components/ui/Input.tsx): no second ring inside. */
+[data-control-box] :focus-visible {
+  outline: none;
+}
+
 /* Thin scrollbars: classic (always-on) scrollbars must not eat the sidebar and list widths. */
 * {
   scrollbar-width: thin;

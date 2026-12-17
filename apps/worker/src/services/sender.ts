@@ -58,6 +58,54 @@ export const RESEND_RECHECK_MS = 60 * 60_000;
  * here (a domain Resend no longer lists stays as it is until the host refreshes): the host's rule, status 'verified'.
  * Returns the domains now verified.
  */
+/** Pages of the Resend domain list read at most (100 each): beyond any plan's domains (Scale: 1,000). */
+const RESEND_DOMAIN_PAGES = 20;
+
+/** `keyError`: Resend refused the key itself (resendKeyRefused), not this request. */
+export type ResendDomainList = { ok: true; domains: { name: string; status: string }[] } | { ok: false; status: number | null; keyError: boolean };
+
+/**
+ * The key errors Resend documents (resend.com/docs/api-reference/errors): 401 (missing_api_key, validation_error
+ * "API key is invalid", restricted_api_key: sending only), 400 validation_error "API key is invalid", 403
+ * restricted_api_key ("API key is not active"), suspended_api_key, invalid_permission. Any other refusal is not
+ * about the key.
+ */
+export function resendKeyRefused(status: number, name: string, message: string): boolean {
+  if (status === 401) return true;
+  if (name === 'restricted_api_key' || name === 'suspended_api_key' || name === 'invalid_permission' || name === 'missing_api_key') return true;
+  return name === 'validation_error' && /api key is invalid/i.test(message);
+}
+
+/**
+ * Every domain of the Resend account, paged as the API reference describes (list domains): `limit` (1–100) always
+ * given, then `after=<last id>` while `has_more`. `status: null` = no answer (network, timeout).
+ */
+export async function listResendDomains(key: string, timeoutMs: number): Promise<ResendDomainList> {
+  const domains: { name: string; status: string }[] = [];
+  let after: string | null = null;
+  for (let page = 0; page < RESEND_DOMAIN_PAGES; page++) {
+    let res: Response;
+    try {
+      const url = `https://api.resend.com/domains?limit=100${after ? `&after=${encodeURIComponent(after)}` : ''}`;
+      res = await fetch(url, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(timeoutMs) });
+    } catch {
+      return { ok: false, status: null, keyError: false };
+    }
+    if (!res.ok) {
+      const err = await res.json<{ name?: unknown; message?: unknown }>().catch(() => null);
+      return { ok: false, status: res.status, keyError: resendKeyRefused(res.status, String(err?.name ?? ''), String(err?.message ?? '')) };
+    }
+    const body = await res.json<{ has_more?: unknown; data?: { id?: unknown; name?: unknown; status?: unknown }[] }>().catch(() => null);
+    if (!body) return { ok: false, status: null, keyError: false };
+    const data = Array.isArray(body.data) ? body.data : [];
+    domains.push(...data.map((d) => ({ name: String(d.name ?? ''), status: String(d.status ?? '') })));
+    const last = data.length ? String(data[data.length - 1]!.id ?? '') : '';
+    if (body.has_more !== true || !last || last === after) break;
+    after = last;
+  }
+  return { ok: true, domains };
+}
+
 export async function recheckResendDomains(env: Env, now: Date, actor = 'cron'): Promise<string[]> {
   const key = env.RESEND_API_KEY;
   if (!key) return [];
@@ -71,15 +119,9 @@ export async function recheckResendDomains(env: Env, now: Date, actor = 'cron'):
     .first();
   if (!slot) return [];
   const { results } = await env.DB.prepare("SELECT domain FROM domains WHERE status = 'active' AND resend_status = 'unverified'").all<{ domain: string }>();
-  let res: Response;
-  try {
-    res = await fetch('https://api.resend.com/domains?limit=100', { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(4000) });
-  } catch {
-    return []; // asked again after the hour
-  }
-  if (!res.ok) return [];
-  const body = await res.json<{ data?: { name?: unknown; status?: unknown }[] }>().catch(() => null);
-  const verified = new Set((body?.data ?? []).filter((d) => d.status === 'verified').map((d) => String(d.name ?? '').toLowerCase()));
+  const list = await listResendDomains(key, 4000);
+  if (!list.ok) return []; // asked again after the hour
+  const verified = new Set(list.domains.filter((d) => d.status === 'verified').map((d) => d.name.toLowerCase()));
   const nowVerified = results.map((r) => r.domain).filter((d) => verified.has(d.toLowerCase()));
   if (!nowVerified.length) return [];
   await env.DB.batch(

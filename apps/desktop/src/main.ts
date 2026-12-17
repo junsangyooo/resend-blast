@@ -5,7 +5,7 @@
  */
 import { app, BrowserWindow, protocol, safeStorage, session, shell } from 'electron';
 import path from 'node:path';
-import { createHostApp, fileStore, isHostPath, revokeLeftoverChatTokens, serveUi, type FileCodec, type HostDeps } from '@email-blast/host';
+import { createHostApp, desktopCliDirs, fileStore, isHostPath, revokeLeftoverChatTokens, serveUi, type FileCodec, type HostDeps } from '@email-blast/host';
 import { attachCapture } from './capture';
 
 /**
@@ -47,10 +47,11 @@ function createHost() {
   const resources = app.isPackaged ? process.resourcesPath : resourcePath('build', 'resources');
   const devBase = devEnv('EMAIL_BLAST_API_BASE');
   const devWorker = devBase ? { url: devBase, token: devEnv('EMAIL_BLAST_API_TOKEN') ?? '' } : undefined;
+  const platform = process.platform === 'win32' ? 'win32' : process.platform === 'linux' ? 'linux' : 'darwin';
   const deps: HostDeps = {
     mode: 'desktop',
     version: app.getVersion(),
-    platform: process.platform === 'win32' ? 'win32' : process.platform === 'linux' ? 'linux' : 'darwin',
+    platform,
     secrets: fileStore(path.join(data, 'secrets.bin'), keychain),
     state: fileStore(path.join(data, 'state.json')),
     resources: {
@@ -59,6 +60,8 @@ function createHost() {
       agentDir: path.join(resources, 'agent'),
     },
     worker: devWorker,
+    // A Finder-launched app lacks the terminal's PATH: ask the login shell once, while the app starts.
+    cliDirs: desktopCliDirs(platform),
   };
   // Chat tokens a run left behind when the app quit mid-run.
   revokeLeftoverChatTokens(deps).catch((e: unknown) => console.error(`chat token sweep failed: ${e instanceof Error ? e.message : String(e)}`));

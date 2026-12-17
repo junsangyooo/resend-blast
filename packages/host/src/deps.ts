@@ -19,6 +19,11 @@ export interface HostDeps {
   auth?: { kind: 'password' | 'unset'; signedIn: (req: Request) => Promise<boolean> };
   /** Fixed Worker connection (server env WORKER_URL/WORKER_TOKEN, local development). Overrides stored values. */
   worker?: { url: string; token: string };
+  /**
+   * Folders searched for the AI CLIs, best first, absolute only (cli-path.ts). The desktop app passes
+   * `desktopCliDirs` (the login shell's PATH); absent = this process's PATH plus the CLI installers' folders.
+   */
+  cliDirs?: Promise<string[]>;
   fetch?: typeof fetch;
   now?: () => Date;
 }

@@ -1,18 +1,131 @@
 import { useEffect, useState } from 'react';
 import { ExternalLink, KeyRound } from 'lucide-react';
-import { isDiscordKey, isDiscordToken, isSnowflake, isTelegramToken, type DiscordConnectResult, type TelegramConnectResult } from '@email-blast/api';
+import { ApiError, isDiscordKey, isDiscordToken, isSnowflake, isTelegramToken, type ChatConnectProblem, type DiscordConnectResult, type TelegramConnectResult } from '@email-blast/api';
+import { CopyValue, StepGuide } from '../../../components/StepGuide';
 import { Badge, Button, ConfirmDialog, Field, Input } from '../../../components/ui';
 import { host, openExternal } from '../../../lib/api';
 import { errorKey } from '../../../lib/errors';
-import { useT } from '../../../lib/i18n';
+import { useT, type Key } from '../../../lib/i18n';
+import { useQuery } from '../../../lib/query';
 import { useReloadAfterConnect, useSettingsData } from '../data';
-import { Card, CodeValue, ConnectionAlert, CopyButton, StatusLine } from '../parts';
+import { Card, ConnectionAlert, StatusLine } from '../parts';
+import { BOTFATHER_URL, DISCORD_NEW_APP_URL, TELEGRAM_NEW_BOT, discordInviteUrl } from './guides';
 
 /** Checks the host repeats (connections.ts): the screen only keeps the person on the field. */
 export { isDiscordKey, isDiscordToken, isSnowflake, isTelegramToken };
 
 const LINK_POLL_MS = 3000;
-const DISCORD_PORTAL = 'https://discord.com/developers/applications';
+
+type ChatProvider = 'telegram' | 'discord';
+
+/** One line and next step per check the host names (it never says "disconnected" on a connect: nothing was connected). */
+const CHAT_PROBLEM: Record<ChatProvider, Record<ChatConnectProblem, Key>> = {
+  telegram: {
+    token_format: 'settings.telegram.tokenInvalid',
+    token_refused: 'settings.telegram.problem.tokenRefused',
+    not_bot: 'settings.telegram.problem.notBot',
+    // Discord-only checks: never sent for Telegram, read as the generic refusal.
+    other_app: 'settings.telegram.problem.tokenRefused',
+    key_mismatch: 'settings.telegram.problem.tokenRefused',
+    channel_hidden: 'settings.telegram.problem.tokenRefused',
+  },
+  discord: {
+    token_format: 'settings.discord.tokenInvalid',
+    token_refused: 'settings.discord.problem.tokenRefused',
+    not_bot: 'settings.discord.problem.tokenRefused',
+    other_app: 'settings.discord.problem.otherApp',
+    key_mismatch: 'settings.discord.problem.keyMismatch',
+    channel_hidden: 'settings.discord.problem.channelHidden',
+  },
+};
+
+/**
+ * A failed Connect: the cause the host named, else the provider's own refusal ("…_disconnected" on a connect is a
+ * refusal, not a lost connection), else the general cause (offline, rate limit…) after "연결 실패".
+ */
+export function connectFailure(e: unknown, provider: ChatProvider, t: (k: Key, v?: Record<string, string>) => string): string {
+  const cause = e instanceof ApiError ? e.detail?.chat : undefined;
+  if (cause && CHAT_PROBLEM[provider][cause]) return t(CHAT_PROBLEM[provider][cause]);
+  if (e instanceof ApiError && (e.alert === 'telegram_disconnected' || e.alert === 'discord_disconnected')) {
+    // The alert's own phrase is for a connection that worked and stopped: never shown for a connect.
+    if (e.code === 'rate_limited') return `${t('settings.conn.failed')} · ${t('common.error.rateLimited')}`;
+    return t('settings.chat.problem.provider', { provider: provider === 'telegram' ? 'Telegram' : 'Discord' });
+  }
+  return `${t('settings.conn.failed')} · ${t(errorKey(e))}`;
+}
+
+/** Telegram, from no bot to a linked chat (the last step happens after Connect). */
+function TelegramGuide() {
+  const { t } = useT();
+  return (
+    <StepGuide
+      label={t('settings.telegram.guide')}
+      steps={[
+        { text: t('settings.telegram.step.open'), link: { label: t('settings.telegram.openBotFather'), url: BOTFATHER_URL } },
+        { text: t('settings.telegram.step.newbot'), copy: TELEGRAM_NEW_BOT },
+        { text: t('settings.telegram.step.name') },
+        { text: t('settings.telegram.step.username'), fact: t('settings.telegram.step.usernameFact') },
+        { text: t('settings.telegram.step.token') },
+        { text: t('settings.telegram.step.start') },
+      ]}
+    />
+  );
+}
+
+/** Discord, from no application to approval buttons (the invite link is built from the Application ID typed below). */
+function DiscordGuide({ applicationId }: { applicationId: string }) {
+  const { t } = useT();
+  const invite = discordInviteUrl(applicationId);
+  return (
+    <StepGuide
+      label={t('settings.discord.guide')}
+      steps={[
+        { text: t('settings.discord.step.app'), link: { label: t('settings.discord.openPortal'), url: DISCORD_NEW_APP_URL } },
+        { text: t('settings.discord.step.ids') },
+        { text: t('settings.discord.step.token') },
+        {
+          text: t('settings.discord.step.invite'),
+          fact: invite ? t('settings.discord.invitePermissions') : t('settings.discord.inviteNeedsId'),
+          link: { label: t('settings.discord.openInvite'), url: invite },
+          more: <span className="text-body-sm text-text-muted">{t('settings.discord.noServer')}</span>,
+        },
+        { text: t('settings.discord.step.devMode') },
+        { text: t('settings.discord.step.copyIds'), fact: t('settings.discord.step.copyIdsFact') },
+        { text: t('settings.discord.step.endpoint') },
+      ]}
+    />
+  );
+}
+
+/**
+ * The Interactions Endpoint URL (approval buttons): right after connecting, and on the connected card any time
+ * later, since it is pasted in the Developer Portal by hand. Not a step list: one value and where it goes.
+ */
+export function DiscordEndpoint({ url }: { url?: string }) {
+  const { t } = useT();
+  const fetched = useQuery(url ? null : () => host.discordState(), [url]);
+  const value = url ?? fetched.data?.interactionsUrl;
+  return (
+    <div className="flex flex-col gap-inline">
+      <span className="text-label font-medium">{t('settings.discord.endpointLabel')}</span>
+      {value ? (
+        <CopyValue value={value} />
+      ) : fetched.error ? (
+        <StatusLine
+          tone="error"
+          action={
+            <Button size="sm" onClick={fetched.retry}>
+              {t('common.retry')}
+            </Button>
+          }
+        >
+          {t('settings.discord.endpointFailed')} · {t(errorKey(fetched.error))}
+        </StatusLine>
+      ) : null}
+      <span className="text-caption text-text-muted">{t('settings.discord.interactions')}</span>
+    </div>
+  );
+}
 
 function Disconnect({ open, onClose, name, run }: { open: boolean; onClose: () => void; name: string; run: () => Promise<unknown> }) {
   const { t } = useT();
@@ -90,7 +203,6 @@ export function TelegramConnect() {
           )
         ) : null
       }
-      description={t('settings.telegram.howTo')}
       actions={
         connected && !editing ? (
           <>
@@ -118,7 +230,7 @@ export function TelegramConnect() {
                   </Button>
                 }
               >
-                {t('settings.telegram.pressStart', { bot: result.botName })}
+                {t('settings.telegram.pressStart')}
               </StatusLine>
             ) : (
               <StatusLine tone="warning">{t('settings.telegram.relink')}</StatusLine>
@@ -130,6 +242,7 @@ export function TelegramConnect() {
       ) : null}
       {!connected || editing ? (
         <div className="flex flex-col gap-block">
+          <TelegramGuide />
           <Field label={t('settings.telegram.token')} error={tried && !isTelegramToken(token) ? t('settings.telegram.tokenInvalid') : undefined}>
             <Input
               icon={KeyRound}
@@ -145,7 +258,7 @@ export function TelegramConnect() {
           </Field>
           {error ? (
             <StatusLine tone="error">
-              {t('settings.conn.failed')} · {t(errorKey(error))}
+              {connectFailure(error, 'telegram', t)}
             </StatusLine>
           ) : null}
           <div className="flex gap-inline">
@@ -299,15 +412,6 @@ export function DiscordConnect() {
     <Card
       title="Discord"
       status={state ? connected ? <Badge tone="success">{t('settings.conn.connected')}</Badge> : <Badge>{t('settings.conn.notConnected')}</Badge> : null}
-      description={
-        <span className="flex flex-wrap items-center gap-x-inline">
-          {t('settings.discord.howTo')}
-          <button type="button" className="inline-flex items-center gap-tight font-medium text-accent-hover hover:underline" onClick={() => openExternal(DISCORD_PORTAL)}>
-            Developer Portal
-            <ExternalLink size={12} aria-hidden />
-          </button>
-        </span>
-      }
       actions={
         connected && !editing ? (
           <>
@@ -322,43 +426,32 @@ export function DiscordConnect() {
       }
     >
       {connected ? <ConnectionAlert alert={state?.alert ?? null} /> : null}
+      {result ? <StatusLine tone="success">{t('settings.discord.connected', { bot: result.botName })}</StatusLine> : null}
+      {(connected || result) && !editing ? <DiscordEndpoint url={result?.interactionsUrl} /> : null}
       {connected && !editing ? <DiscordApprover /> : null}
-      {result ? (
-        <div className="flex flex-col gap-inline">
-          <StatusLine tone="success">{t('settings.discord.connected', { bot: result.botName })}</StatusLine>
-          <span className="text-caption text-text-muted">{t('settings.discord.interactions')}</span>
-          <div className="flex items-center gap-inline">
-            <CodeValue className="flex-1">{result.interactionsUrl}</CodeValue>
-            <CopyButton text={result.interactionsUrl} />
-          </div>
-        </div>
-      ) : null}
       {!connected || editing ? (
         <div className="flex flex-col gap-block">
-          <div className="grid grid-cols-2 gap-control">
-            <Field label={t('settings.discord.applicationId')} error={tried && errs.applicationId ? t('settings.discord.idInvalid') : undefined}>
-              <Input {...field('applicationId')} inputMode="numeric" />
-            </Field>
-            <Field label={t('settings.discord.channelId')} hint={t('settings.discord.channelHint')} error={tried && errs.channelId ? t('settings.discord.idInvalid') : undefined}>
-              <Input {...field('channelId')} inputMode="numeric" />
-            </Field>
-          </div>
-          <Field label={t('settings.discord.botToken')} error={tried && errs.botToken ? t('settings.discord.tokenInvalid') : undefined}>
-            <Input {...field('botToken')} type="password" icon={KeyRound} />
+          <DiscordGuide applicationId={input.applicationId} />
+          {/* In the order the guide copies them: Application ID and Public Key (step 2), bot token (3), channel and user IDs (6). */}
+          <Field label={t('settings.discord.applicationId')} error={tried && errs.applicationId ? t('settings.discord.idInvalid') : undefined}>
+            <Input {...field('applicationId')} inputMode="numeric" />
           </Field>
           <Field label={t('settings.discord.publicKey')} hint={t('settings.discord.publicKeyHint')} error={tried && errs.publicKey ? t('settings.discord.keyInvalid') : undefined}>
             <Input {...field('publicKey')} />
           </Field>
-          <Field
-            label={t('settings.discord.userId')}
-            hint={`${t('settings.discord.userIdOptional')} · ${t('settings.discord.userIdHint')}`}
-            error={tried && errs.userId ? t('settings.discord.idInvalid') : undefined}
-          >
+          <Field label={t('settings.discord.botToken')} error={tried && errs.botToken ? t('settings.discord.tokenInvalid') : undefined}>
+            <Input {...field('botToken')} type="password" icon={KeyRound} />
+          </Field>
+          <Field label={t('settings.discord.channelId')} error={tried && errs.channelId ? t('settings.discord.idInvalid') : undefined}>
+            <Input {...field('channelId')} inputMode="numeric" />
+          </Field>
+          {/* Where to copy it is guide step 6; the field says only what leaving it empty does. */}
+          <Field label={t('settings.discord.userId')} hint={t('settings.discord.userIdOptional')} error={tried && errs.userId ? t('settings.discord.idInvalid') : undefined}>
             <Input {...field('userId')} inputMode="numeric" />
           </Field>
           {error ? (
             <StatusLine tone="error">
-              {t('settings.conn.failed')} · {t(errorKey(error))}
+              {connectFailure(error, 'discord', t)}
             </StatusLine>
           ) : null}
           <div className="flex gap-inline">

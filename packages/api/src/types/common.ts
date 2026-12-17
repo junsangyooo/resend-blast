@@ -24,7 +24,25 @@ export interface ApiErrorDetail {
    * out with (edited since). Only the first version went (or may have gone) out; the edits were not sent.
    */
   edited?: boolean;
+  /**
+   * Resend refused a call for a reason that is not the key: `domain_taken` = another Resend account has the domain;
+   * `domain_limit` = the plan's domain allowance is used up; `refused` = any other refusal (4xx), its own words in
+   * `resendMessage`.
+   */
+  resend?: 'domain_taken' | 'domain_limit' | 'refused';
+  /** Resend's own message for the refusal (English, as Resend wrote it). */
+  resendMessage?: string;
+  /**
+   * Telegram or Discord connect: the check that failed. `token_format` = not a token's shape; `token_refused` = the
+   * provider refused the bot token; `not_bot` = a Telegram token that is not a bot's; `other_app` = the bot token is
+   * another Discord application's than the Application ID; `key_mismatch` = the Public Key is not that
+   * application's; `channel_hidden` = the bot cannot see the channel (not in that server, or no View Channel).
+   */
+  chat?: ChatConnectProblem;
 }
+
+export const CHAT_CONNECT_PROBLEMS = ['token_format', 'token_refused', 'not_bot', 'other_app', 'key_mismatch', 'channel_hidden'] as const;
+export type ChatConnectProblem = (typeof CHAT_CONNECT_PROBLEMS)[number];
 
 export type ApiErrorCode =
   | 'unauthorized'

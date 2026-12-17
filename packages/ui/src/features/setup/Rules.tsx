@@ -11,11 +11,25 @@ import { canCopy, catchAllCopyable, changedDecisions, defaultDecisions, keepPick
 
 type Action = RuleDecision['action'];
 
-const CHOICES: { action: Action; label: Key; fact: Key }[] = [
-  { action: 'keep', label: 'setup.rules.keep', fact: 'setup.rules.keepFact' },
-  { action: 'move', label: 'setup.rules.move', fact: 'setup.rules.moveFact' },
-  { action: 'move_copy', label: 'setup.rules.moveCopy', fact: 'setup.rules.moveCopyFact' },
+const CHOICES: { action: Action; label: Key }[] = [
+  { action: 'keep', label: 'setup.rules.keep' },
+  { action: 'move', label: 'setup.rules.move' },
+  { action: 'move_copy', label: 'setup.rules.moveCopy' },
 ];
+
+/** What keep and move mean depends on where the rule sends mail today: an inbox, another Worker, or nowhere (drop). */
+const FACT_BY_TARGET: Record<RoutingRule['action'], { keep: Key; move: Key }> = {
+  forward: { keep: 'setup.rules.keepFact', move: 'setup.rules.moveFact' },
+  worker: { keep: 'setup.rules.keepWorkerFact', move: 'setup.rules.moveWorkerFact' },
+  drop: { keep: 'setup.rules.keepDropFact', move: 'setup.rules.moveDropFact' },
+};
+
+/** The line under one choice for this rule. */
+export function choiceFact(rule: Pick<RoutingRule, 'action'>, action: Action): Key {
+  if (action === 'keep') return FACT_BY_TARGET[rule.action].keep;
+  if (action === 'move') return FACT_BY_TARGET[rule.action].move;
+  return 'setup.rules.moveCopyFact';
+}
 
 function Target({ rule }: { rule: Pick<RoutingRule, 'action' | 'destinations'> }) {
   const { t } = useT();
@@ -170,7 +184,7 @@ export function RulesDecisions({ zoneId, domain, onReady, onLoadFailed }: { zone
               disabled={busy}
               items={CHOICES.map((c) => {
                 const off = c.action === 'move_copy' && !canCopy(r);
-                return { value: c.action, title: t(c.label), description: off ? t('setup.rules.copyUnavailable') : t(c.fact), disabled: off };
+                return { value: c.action, title: t(c.label), description: off ? t('setup.rules.copyUnavailable') : t(choiceFact(r, c.action)), disabled: off };
               })}
             />
           </li>

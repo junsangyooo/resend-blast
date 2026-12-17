@@ -5,6 +5,7 @@
  *   corepack pnpm@10.34.10 --filter @email-blast/ui build
  *   npx tsx apps/server/scripts/preview-setup.ts [scenario] [step]    # prints the URL (PORT=0 picks a free port)
  *   curl -X POST 'http://127.0.0.1:<port>/preview/reset?scenario=r2'  # switch state (scenarios: preview-fakes.ts)
+ *   PREVIEW_MODE=server …                                          # as the Linux server build (no local AI CLI)
  *   curl -X POST http://127.0.0.1:<port>/preview/enable-r2            # R2 on: the retry resumes provisioning
  *   curl -X POST http://127.0.0.1:<port>/preview/arrive               # the receive test's mail arrives
  *   EMAIL_BLAST_UI_URL=http://127.0.0.1:<port>/ node scripts/capture.mjs out.png   # in apps/desktop

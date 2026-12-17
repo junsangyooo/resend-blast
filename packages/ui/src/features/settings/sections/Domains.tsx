@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { ExternalLink, Globe, KeyRound, Plus, RefreshCw, Send, Trash2 } from 'lucide-react';
+import { ExternalLink, Globe, KeyRound, Plus, RefreshCw, Send, Trash2, Wand2 } from 'lucide-react';
 import { ApiError, type DomainEntry, type DomainOption, type DomainOptionState, type ResendDomainState, type SendingDomainStatus } from '@email-blast/api';
 import { Badge, Button, ConfirmDialog, Dialog, EmptyState, IconButton, Skeleton, Switch, type Tone } from '../../../components/ui';
 import { api, host, openExternal } from '../../../lib/api';
@@ -10,8 +10,10 @@ import { dateOnly } from '../../../lib/format';
 import { ProvisionRun } from '../../setup/ProvisionRun';
 import { ReceiveTest } from '../../setup/ReceiveTest';
 import { CatchAllChoice, RulesDecisions, type RulesApplyHandle } from '../../setup/Rules';
+import { CloudflareTokenGuide, DomainMoveGuide } from '../../setup/guides';
 import { TokenForm } from '../../setup/Token';
-import { DOMAIN_PROVISION, dnsRecordsUrl } from '../../setup/wizard';
+import { ADD_DOMAIN_URL, DOMAIN_PROVISION, dnsRecordsUrl } from '../../setup/wizard';
+import { ResendDnsDialog } from '../connect/ResendDns';
 import { useSettingsData } from '../data';
 import { CopyButton, SectionFrame, StatusLine } from '../parts';
 import { SectionPending } from './Loading';
@@ -57,7 +59,8 @@ export function DomainsSection() {
   const [adding, setAdding] = useState<DomainOption | null>(null);
   const [removing, setRemoving] = useState<DomainOption | null>(null);
   const [unrestored, setUnrestored] = useState<string[]>([]);
-  const [tokenOpen, setTokenOpen] = useState(false);
+  // The token dialog, with the domain the new token must reach when opened from that domain's row.
+  const [tokenFor, setTokenFor] = useState<{ domain: string | null } | null>(null);
   const { retry: reloadOptions } = options;
   const { retry: reloadEntries } = entries;
   const reload = useCallback(() => {
@@ -74,7 +77,7 @@ export function DomainsSection() {
       title={t('settings.section.domains')}
       description={t('settings.domains.description')}
       actions={
-        <Button size="sm" icon={KeyRound} onClick={() => setTokenOpen(true)}>
+        <Button size="sm" icon={KeyRound} onClick={() => setTokenFor({ domain: null })}>
           {t('settings.domains.changeToken')}
         </Button>
       }
@@ -99,7 +102,7 @@ export function DomainsSection() {
           title={t('settings.domains.empty')}
           description={t('settings.domains.emptyHint')}
           action={
-            <Button size="sm" icon={KeyRound} onClick={() => setTokenOpen(true)}>
+            <Button size="sm" icon={KeyRound} onClick={() => setTokenFor({ domain: null })}>
               {t('settings.domains.changeToken')}
             </Button>
           }
@@ -109,6 +112,8 @@ export function DomainsSection() {
           {list.map((o) => {
             const st = OPTION_STATE[o.state];
             const entry = entries.data?.find((e) => e.domain === o.name);
+            // DNS not active yet: the registrar steps with this zone's name servers (the same guide as setup).
+            const moveGuide = o.state === 'dns_outside' && o.nameServers?.length ? o.nameServers : null;
             return (
               <li key={`${o.zoneId}:${o.name}`} className="flex flex-col gap-inline border-b border-border-default p-block last:border-b-0">
                 <div className="flex items-center gap-control">
@@ -118,7 +123,7 @@ export function DomainsSection() {
                       <Badge tone={st.tone}>{t(st.key)}</Badge>
                     </span>
                     {entry ? <span className="text-caption text-text-muted">{t('settings.domains.added', { date: dateOnly(entry.addedAt, lang) })}</span> : null}
-                    {st.note ? <span className="text-caption text-text-muted">{t(st.note)}</span> : null}
+                    {st.note && !moveGuide ? <span className="text-caption text-text-muted">{t(st.note)}</span> : null}
                   </div>
                   {o.state === 'available' || o.state === 'other_mail' ? (
                     <Button size="sm" icon={Plus} onClick={() => setAdding(o)} disabled={!o.zoneId}>
@@ -126,13 +131,26 @@ export function DomainsSection() {
                     </Button>
                   ) : null}
                   {o.state === 'out_of_scope' ? (
-                    <Button size="sm" icon={KeyRound} onClick={() => setTokenOpen(true)}>
+                    <Button size="sm" icon={KeyRound} onClick={() => setTokenFor({ domain: o.name })}>
                       {t('settings.domains.changeToken')}
                     </Button>
                   ) : null}
                   {o.state === 'active' && o.zoneId ? <IconButton icon={Trash2} label={t('settings.domains.remove', { domain: o.name })} onClick={() => setRemoving(o)} /> : null}
                 </div>
-                {o.state === 'active' && resendConnected ? <ResendState status={o.resendStatus ?? entry?.resendStatus ?? 'none'} onRecheck={reload} busy={options.loading} /> : null}
+                {moveGuide ? (
+                  <DomainMoveGuide
+                    nameServers={moveGuide}
+                    wait={t('settings.domains.dnsWait')}
+                    recheck={
+                      <span>
+                        <Button size="sm" icon={RefreshCw} onClick={reload} loading={options.loading}>
+                          {t('setup.token.recheck')}
+                        </Button>
+                      </span>
+                    }
+                  />
+                ) : null}
+                {o.state === 'active' && resendConnected ? <ResendState zoneId={o.zoneId} domain={o.name} status={o.resendStatus ?? entry?.resendStatus ?? 'none'} onRecheck={reload} busy={options.loading} /> : null}
                 {o.state === 'active' && o.zoneId ? <SendingStatus zoneId={o.zoneId} onboarded={(o.cfSending ?? entry?.cfSending ?? 'none') !== 'none'} /> : null}
                 {o.state === 'active' && o.zoneId && o.copyFrom?.length ? <CopyToggle zoneId={o.zoneId} from={o.copyFrom} on={(o.copyTo ?? []).length > 0} onChanged={reloadOptions} /> : null}
               </li>
@@ -152,7 +170,16 @@ export function DomainsSection() {
           {t('settings.domains.entriesFailed')} · {t(errorKey(entries.error))}
         </StatusLine>
       ) : null}
-      <p className="text-caption text-text-muted">{t('settings.domains.unsupported')}</p>
+      <div className="flex flex-col gap-tight text-caption text-text-muted">
+        <span>{t('settings.domains.unsupported')}</span>
+        {/* A domain not on Cloudflare yet never shows in this list: where it is added. */}
+        <span className="flex flex-wrap items-center gap-inline">
+          {t('settings.domains.notListed')}
+          <Button size="sm" icon={ExternalLink} onClick={() => openExternal(ADD_DOMAIN_URL)}>
+            {t('setup.token.zoneMissing.howTo')}
+          </Button>
+        </span>
+      </div>
 
       {adding?.zoneId ? (
         <AddDomainDialog
@@ -184,22 +211,28 @@ export function DomainsSection() {
         {removing?.moved?.length ? <p className="text-body-sm">{t('settings.domains.removeMoved', { list: removing.moved.join(', ') })}</p> : null}
       </ConfirmDialog>
       <Dialog
-        open={tokenOpen}
-        onClose={() => setTokenOpen(false)}
+        open={tokenFor !== null}
+        onClose={() => setTokenFor(null)}
         title={t('settings.domains.tokenTitle')}
         description={t('settings.domains.tokenText')}
-        size="md"
-        footer={<Button onClick={() => setTokenOpen(false)}>{t('common.close')}</Button>}
+        size="lg"
+        footer={<Button onClick={() => setTokenFor(null)}>{t('common.close')}</Button>}
       >
-        <TokenForm domain={null} onPassed={() => reload()} />
+        {/* The same steps as setup: the reasons that open this dialog (out of scope, no domain) need a new token. */}
+        <div className="flex flex-col gap-section">
+          <CloudflareTokenGuide domain={tokenFor?.domain ?? null} />
+          <TokenForm domain={null} onPassed={() => reload()} />
+        </div>
       </Dialog>
     </SectionFrame>
   );
 }
 
 /** Sending with Resend: whether this domain can send through it (Resend verified it) or what to do in Resend first. */
-function ResendState({ status, onRecheck, busy }: { status: ResendDomainState; onRecheck: () => void; busy: boolean }) {
+/** Not ready in Resend: set up from the app (records written into the zone, verification asked); Resend's page only without a zone. */
+function ResendState({ zoneId, domain, status, onRecheck, busy }: { zoneId: string | null; domain: string; status: ResendDomainState; onRecheck: () => void; busy: boolean }) {
   const { t } = useT();
+  const [open, setOpen] = useState(false);
   const label = <span className="text-caption text-text-muted">{t('settings.domains.resend.label')}</span>;
   if (status === 'verified') {
     return (
@@ -213,12 +246,28 @@ function ResendState({ status, onRecheck, busy }: { status: ResendDomainState; o
     <div className="flex flex-wrap items-center gap-inline">
       {label}
       <Badge tone="warning">{t(status === 'unverified' ? 'settings.domains.resend.unverified' : 'settings.domains.resend.missing')}</Badge>
-      <Button size="sm" icon={ExternalLink} onClick={() => openExternal(RESEND_DOMAINS_URL)}>
-        {t('settings.domains.resend.open')}
-      </Button>
+      {zoneId ? (
+        <Button size="sm" icon={Wand2} onClick={() => setOpen(true)}>
+          {t('settings.resend.dns.auto')}
+        </Button>
+      ) : (
+        <Button size="sm" icon={ExternalLink} onClick={() => openExternal(RESEND_DOMAINS_URL)}>
+          {t('settings.domains.resend.open')}
+        </Button>
+      )}
       <Button size="sm" icon={RefreshCw} onClick={onRecheck} loading={busy}>
         {t('settings.domains.sending.recheck')}
       </Button>
+      {open && zoneId ? (
+        <ResendDnsDialog
+          zoneId={zoneId}
+          domain={domain}
+          onClose={() => {
+            setOpen(false);
+            onRecheck();
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -404,6 +453,8 @@ function AddDomainDialog({ option, onClose }: { option: DomainOption & { zoneId:
   const footer =
     phase === 'run' ? (
       <>
+        {/* Why "다음" is off, next to it (as in the setup wizard's footer). */}
+        {!ran ? <span className="self-center text-caption text-text-muted">{t('setup.locked.receiving')}</span> : null}
         <Button onClick={onClose}>{ran ? t('common.close') : t('common.cancel')}</Button>
         <Button variant="primary" disabled={!ran} onClick={() => setPhase('rules')}>
           {t('settings.domains.next', { step: t('setup.step.rules') })}
@@ -411,6 +462,7 @@ function AddDomainDialog({ option, onClose }: { option: DomainOption & { zoneId:
       </>
     ) : phase === 'rules' ? (
       <>
+        {!rules ? <span className="self-center text-caption text-text-muted">{t('setup.locked.rules')}</span> : null}
         <Button onClick={onClose}>{t('common.close')}</Button>
         <Button
           variant="primary"
@@ -425,7 +477,12 @@ function AddDomainDialog({ option, onClose }: { option: DomainOption & { zoneId:
       </>
     ) : (
       <>
-        {!arrived ? <Button onClick={onClose}>{t('setup.skip')}</Button> : null}
+        {!arrived ? (
+          <>
+            <span className="self-center text-caption text-text-muted">{t('setup.locked.receiveTest')}</span>
+            <Button onClick={onClose}>{t('setup.skip')}</Button>
+          </>
+        ) : null}
         <Button variant="primary" onClick={onClose} disabled={!arrived}>
           {t('settings.domains.done')}
         </Button>

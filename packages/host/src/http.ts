@@ -1,4 +1,4 @@
-import { ApiError, errorBody, type ApiErrorCode, type AlertCode } from '@email-blast/api';
+import { ApiError, errorBody, type ApiErrorCode, type ApiErrorDetail, type AlertCode } from '@email-blast/api';
 import { CloudflareError } from '@email-blast/cloudflare';
 
 /** Same error shape as the Worker, so screens handle both alike. */
@@ -8,6 +8,8 @@ export class HostError extends Error {
     message: string,
     readonly status: 400 | 401 | 403 | 404 | 409 | 422 | 429 | 500 | 502 | 503,
     readonly alert?: AlertCode,
+    /** More about the error, when a screen acts on it (ApiErrorDetail). */
+    readonly detail?: ApiErrorDetail,
   ) {
     super(message);
   }
@@ -18,7 +20,7 @@ export const invalid = (message: string, alert?: AlertCode) => new HostError('in
 export const notConfigured = (message: string, alert?: AlertCode) => new HostError('not_configured', message, 409, alert);
 
 export function hostErrorResponse(err: HostError): Response {
-  return Response.json(errorBody(err.code, err.message, err.alert), { status: err.status });
+  return Response.json(errorBody(err.code, err.message, err.alert, err.detail), { status: err.status });
 }
 
 /** Contract error for a Cloudflare failure (screens show the alert phrase; the message is for diagnostics). */

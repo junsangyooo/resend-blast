@@ -70,6 +70,36 @@ export interface ProviderCall {
   body: unknown;
 }
 
+/**
+ * A Resend domain as the fake keeps it. Without `records`, it answers what Resend's API reference shows: POST
+ * /domains the create example's records (RESEND_RECORDS), GET /domains/{id} the get example's (RESEND_GET_RECORDS:
+ * another order, plus the Forge CNAME). `tracking`: the tracking CNAME too (`links` on create,
+ * `links.<domain>` on get, as the two examples name it). With `records`, both answer those (GET quotes the SPF).
+ */
+export interface FakeResendDomain {
+  id?: string;
+  name: string;
+  status: string;
+  region?: string;
+  tracking?: boolean;
+  records?: { record: string; name: string; type: string; value: string; priority?: number }[];
+}
+
+/** The records Resend's create-domain example shows for a new domain in us-east-1 (the DKIM key shortened). */
+export const RESEND_RECORDS = [
+  { record: 'DKIM', name: 'resend._domainkey', type: 'TXT', value: 'p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCexampleDkimKey0001IDAQAB' },
+  { record: 'SPF', name: 'send', type: 'MX', value: 'feedback-smtp.us-east-1.amazonses.com', priority: 10 },
+  { record: 'SPF', name: 'send', type: 'TXT', value: 'v=spf1 include:amazonses.com ~all' },
+];
+
+/** The get-domain example's records: the SPF MX first, then the SPF TXT, the Forge CNAME (`mail`), DKIM last. */
+export const RESEND_GET_RECORDS = [
+  RESEND_RECORDS[1]!,
+  RESEND_RECORDS[2]!,
+  { record: 'SPF', name: 'mail', type: 'CNAME', value: 'send.forge.rmta.net' },
+  RESEND_RECORDS[0]!,
+];
+
 export interface Fakes {
   cf: FakeCloudflare;
   deps: HostDeps;
@@ -78,8 +108,14 @@ export interface Fakes {
   calls: ProviderCall[];
   /** `revoked`: tokens the fake Worker answers with 401 (revoked from another device). `mailboxTag`: the mailbox ETag. */
   worker: { settings: Settings; patches: unknown[]; messages: MessageSummary[]; domains: DomainEntry[]; revoked: string[]; mailboxTag: string };
-  resend: { keyOk: boolean; restricted: boolean; webhooks: { id: string; endpoint: string; events: string[]; signing_secret: string }[]; domains: { name: string; status: string }[] };
-  telegram: { tokenOk: boolean };
+  /**
+   * `domainLimit`: how many domains the plan allows (the Free plan: 3); `null` = no limit in the fake.
+   * `elsewhere`: domain names another Resend account has registered.
+   * `refuseCreate`: POST /domains answers this refusal (a documented error: status, name, message).
+   */
+  resend: { keyOk: boolean; restricted: boolean; webhooks: { id: string; endpoint: string; events: string[]; signing_secret: string }[]; domains: FakeResendDomain[]; domainLimit: number | null; elsewhere: string[]; refuseCreate: { status: number; name: string; message: string } | null };
+  /** `isBot: false`: getMe answers for a user account, not a bot. */
+  telegram: { tokenOk: boolean; isBot: boolean };
   discord: { tokenOk: boolean; channelOk: boolean };
   /** Calls to one host (and path prefix). */
   to(host: string, prefix?: string): ProviderCall[];
@@ -92,8 +128,8 @@ export function createFakes(opts: FakeOptions & { connected?: boolean } = {}): F
   const cf = createFakeCloudflare({ token: CF_TOKEN, ...opts });
   const calls: ProviderCall[] = [];
   const worker = { settings: defaultSettings(), patches: [] as unknown[], messages: [] as MessageSummary[], domains: [] as DomainEntry[], revoked: [] as string[], mailboxTag: 'W/"1"' };
-  const resend = { keyOk: true, restricted: false, webhooks: [] as Fakes['resend']['webhooks'], domains: [{ name: 'example.com', status: 'verified' }] };
-  const telegram = { tokenOk: true };
+  const resend = { keyOk: true, restricted: false, webhooks: [] as Fakes['resend']['webhooks'], domains: [{ name: 'example.com', status: 'verified' }] as FakeResendDomain[], domainLimit: null as number | null, elsewhere: [] as string[], refuseCreate: null as Fakes['resend']['refuseCreate'] };
+  const telegram = { tokenOk: true, isBot: true };
   const discord = { tokenOk: true, channelOk: true };
   const json = (status: number, v: unknown) => new Response(JSON.stringify(v), { status, headers: { 'Content-Type': 'application/json' } });
 
@@ -126,7 +162,19 @@ export function createFakes(opts: FakeOptions & { connected?: boolean } = {}): F
         const limits: Limits = { mode: worker.settings.sending.mode, bars: [], cap: worker.settings.sending.cloudflareCap, rates: { bounce: 0, complaint: 0, sample: 0 } };
         return json(200, limits);
       }
-      if (url.pathname === '/api/domains') return json(200, worker.domains);
+      if (url.pathname === '/api/domains') {
+        // Like the Worker: the domains table the host writes (plus any a test lists itself).
+        const rows = cf.database('email-blast')?.prepare('SELECT domain, zone_id, status, cf_sending, resend_status, added_at FROM domains ORDER BY domain').all() ?? [];
+        const listed: DomainEntry[] = rows.map((r) => ({
+          domain: String(r.domain),
+          zoneId: r.zone_id === null ? null : String(r.zone_id),
+          status: r.status as DomainEntry['status'],
+          cfSending: r.cf_sending as DomainEntry['cfSending'],
+          resendStatus: r.resend_status as DomainEntry['resendStatus'],
+          addedAt: String(r.added_at),
+        }));
+        return json(200, [...worker.domains, ...listed.filter((d) => !worker.domains.some((w) => w.domain === d.domain))]);
+      }
       if (url.pathname === '/api/messages') {
         const items = worker.messages.filter((m) => m.ourAddress === url.searchParams.get('address'));
         return json(200, { items, nextCursor: null });
@@ -136,7 +184,48 @@ export function createFakes(opts: FakeOptions & { connected?: boolean } = {}): F
     if (url.origin === 'https://api.resend.com') {
       if (!resend.keyOk) return json(401, { statusCode: 401, name: 'validation_error', message: 'API key is invalid' });
       if (resend.restricted) return json(401, { statusCode: 401, name: 'restricted_api_key', message: 'This API key is restricted to only send emails' });
-      if (url.pathname === '/domains') return json(200, { object: 'list', data: resend.domains.map((d, i) => ({ id: `d${i + 1}`, ...d })) });
+      const idOf = (d: FakeResendDomain) => d.id ?? `d${resend.domains.indexOf(d) + 1}`;
+      // As the API reference shows: POST /domains gives TXT values bare, GET /domains/{id} quotes the SPF TXT value.
+      const quoteSpf = (r: { type: string; value: string }) => (r.type === 'TXT' && /^v=spf1/i.test(r.value) ? { ...r, value: `"${r.value}"` } : r);
+      const full = (d: FakeResendDomain, from: 'create' | 'get') => ({
+        object: 'domain',
+        id: idOf(d),
+        name: d.name,
+        status: d.status,
+        region: d.region ?? 'us-east-1',
+        capabilities: { sending: 'enabled', receiving: 'disabled' },
+        records: [
+          ...(d.records ?? (from === 'get' ? RESEND_GET_RECORDS : RESEND_RECORDS)),
+          ...(d.tracking ? [{ record: 'Tracking', name: from === 'get' ? `links.${d.name}` : 'links', type: 'CNAME', value: 'links1.resend-dns.com' }] : []),
+        ].map((r) => ({ ttl: 'Auto', status: d.status === 'verified' ? 'verified' : 'not_started', ...(from === 'get' ? quoteSpf(r) : r) })),
+      });
+      if (url.pathname === '/domains' && method === 'POST') {
+        if (resend.refuseCreate) return json(resend.refuseCreate.status, { statusCode: resend.refuseCreate.status, name: resend.refuseCreate.name, message: resend.refuseCreate.message });
+        // The errors reference: 403 validation_error for a domain another account (or this one) registered.
+        if (resend.domains.some((d) => d.name === body.name) || resend.elsewhere.includes(body.name)) return json(403, { statusCode: 403, name: 'validation_error', message: `The \`${body.name}\` domain has been registered already.` });
+        if (resend.domainLimit !== null && resend.domains.length >= resend.domainLimit) return json(403, { statusCode: 403, name: 'validation_error', message: `You have reached the maximum number of domains (${resend.domainLimit}) for your plan. Upgrade to add more.` });
+        const d: FakeResendDomain = { id: `d${resend.domains.length + 1}`, name: body.name, status: 'not_started', region: body.region ?? 'us-east-1' };
+        resend.domains.push(d);
+        return json(201, full(d, 'create'));
+      }
+      if (url.pathname === '/domains') {
+        // List: `limit` 1–100 is required here (the docs: always pass it), `after` = the last id of the page before.
+        const limit = Number(url.searchParams.get('limit'));
+        if (!Number.isInteger(limit) || limit < 1 || limit > 100) return json(422, { statusCode: 422, name: 'validation_error', message: 'limit must be between 1 and 100' });
+        const after = url.searchParams.get('after');
+        const from = after ? resend.domains.findIndex((d) => idOf(d) === after) + 1 : 0;
+        if (after && from === 0) return json(422, { statusCode: 422, name: 'validation_error', message: 'after: unknown id' });
+        const slice = resend.domains.slice(from, from + limit);
+        return json(200, { object: 'list', has_more: from + limit < resend.domains.length, data: slice.map((d) => ({ id: idOf(d), name: d.name, status: d.status, region: d.region ?? 'us-east-1' })) });
+      }
+      const dm = url.pathname.match(/^\/domains\/([^/]+)(\/verify)?$/);
+      const domain = dm ? resend.domains.find((d) => idOf(d) === dm[1]) : undefined;
+      if (dm && !domain) return json(404, { statusCode: 404, name: 'not_found', message: 'Domain not found' });
+      if (domain && dm![2] && method === 'POST') {
+        if (domain.status !== 'verified') domain.status = 'pending';
+        return json(200, { object: 'domain', id: idOf(domain) });
+      }
+      if (domain && method === 'GET') return json(200, full(domain, 'get'));
       if (url.pathname === '/webhooks' && method === 'GET') return json(200, { object: 'list', data: resend.webhooks.map(({ signing_secret, ...w }) => (void signing_secret, w)) });
       if (url.pathname === '/webhooks' && method === 'POST') {
         const hook = { id: `wh_${resend.webhooks.length + 1}`, endpoint: body.endpoint, events: body.events, signing_secret: `whsec_example${resend.webhooks.length + 1}` };
@@ -156,7 +245,7 @@ export function createFakes(opts: FakeOptions & { connected?: boolean } = {}): F
     if (url.origin === 'https://api.telegram.org') {
       if (!telegram.tokenOk || !url.pathname.startsWith(`/bot${TG_TOKEN}/`)) return json(401, { ok: false, error_code: 401, description: 'Unauthorized' });
       const method_ = url.pathname.split('/').pop();
-      if (method_ === 'getMe') return json(200, { ok: true, result: { id: 123456789, is_bot: true, first_name: 'Example', username: 'example_mail_bot' } });
+      if (method_ === 'getMe') return json(200, { ok: true, result: { id: 123456789, is_bot: telegram.isBot, first_name: 'Example', username: 'example_mail_bot' } });
       if (method_ === 'setWebhook' || method_ === 'deleteWebhook') return json(200, { ok: true, result: true, description: 'Webhook was set' });
       return json(404, { ok: false, error_code: 404, description: 'Not Found' });
     }
