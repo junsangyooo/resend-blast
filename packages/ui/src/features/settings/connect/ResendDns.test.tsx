@@ -344,13 +344,13 @@ describe('Resend from the app', () => {
     await flush();
     await flush();
     expect(rows()[1]).toContain("The Cloudflare token can't edit DNS.");
-    expect(dialog().textContent).toContain('The Cloudflare token has DNS Read. It needs Edit.');
+    expect(dialog().textContent).toContain('The Cloudflare token has DNS Read. It needs Write.');
     // No raw codes on the screen.
     expect(dialog().textContent).not.toContain('10000');
     expect(steps('Changing the DNS permission')).toEqual([
-      '1Open Cloudflare My Profile › API TokensEdit token',
+      '1Open the Cloudflare API tokens listEdit token',
       "2Edit this app's token (for example, Email Blast)",
-      '3Set Zone · DNS to Edit, then save',
+      '3Use the pencil on Zone policy to set DNS to Write, then save',
       '4Check again',
     ]);
     const opened = vi.spyOn(window, 'open').mockReturnValue(null);

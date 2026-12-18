@@ -178,8 +178,8 @@ export function tokenTemplateUrl(name = 'Email Blast'): string {
 }
 
 /**
- * Where a domain not on Cloudflare yet is added: the dashboard's Domains page, with its "Onboard a domain" button
- * (developers.cloudflare.com/dns/zone-setups/full-setup/setup/, checked 2026-12-18).
+ * The dashboard's Domains page: the domain step's link to check the domain is listed, with its "Add domain" button
+ * for one that is not (developers.cloudflare.com/dns/zone-setups/full-setup/setup/, checked 2026-12-18).
  */
 export const ADD_DOMAIN_URL = 'https://dash.cloudflare.com/?to=/:account/domains/overview';
 

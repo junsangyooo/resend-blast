@@ -4,12 +4,14 @@ import { CLOUDFLARE_PERMISSIONS, type CloudflarePermission } from '@email-blast/
 import { StepGuide } from '../../components/StepGuide';
 import { Badge } from '../../components/ui';
 import { useT } from '../../lib/i18n';
-import { ADD_DOMAIN_URL, USE_KEY, inTemplate, levelKey, optionalList, permissionList, tokenTemplateUrl } from './wizard';
+import { USE_KEY, inTemplate, levelKey, optionalList, permissionList, tokenTemplateUrl } from './wizard';
+import accountPolicyPicture from './pictures/cf-policy-account.png';
+import zonePolicyPicture from './pictures/cf-policy-zone.png';
 
 /*
  * Guides used in setup and again in Settings › Domains: one component each, so both screens give the same steps.
- * Cloudflare's own labels (Domains, API Tokens, Account, Zone, Edit…) stay in English in both languages, as
- * Cloudflare's docs name them: each step also has a link that lands on that page.
+ * Cloudflare's own labels (Zone policy, Account policy, Write, Continue to summary…) stay in English in both
+ * languages, as the dashboard shows them.
  */
 
 /** Permissions the template link cannot prefill: the person adds them in Cloudflare's token builder. */
@@ -22,8 +24,15 @@ const TOKEN_NAME = 'Email Blast';
 
 type T = ReturnType<typeof useT>['t'];
 const scopeLabel = (s: string, t: T) => (s === 'account' ? t('setup.permission.account') : t('setup.permission.zone'));
-/** The policies a list of permissions goes in, as Cloudflare's builder names them (Account, Zone). */
-const scopesOf = (list: readonly CloudflarePermission[], t: T) => [...new Set(list.map((p) => scopeLabel(p.scope, t)))].join('·');
+/** The policies a list of permissions goes in, as the token builder titles them (Zone policy, Account policy). */
+const policiesOf = (list: readonly CloudflarePermission[], t: T) =>
+  [...new Set(list.map((p) => p.scope))].map((s) => (s === 'account' ? t('setup.permission.accountPolicy') : t('setup.permission.zonePolicy'))).join('·');
+/**
+ * The token builder as the template link opens it (Zone policy and Account policy filled in), with the pencil of
+ * one policy marked. Cropped from a dashboard capture: no account name, email or ID in it.
+ */
+const POLICY_PICTURE = { zone: zonePolicyPicture, account: accountPolicyPicture };
+const pictureOf = (list: readonly CloudflarePermission[], t: T) => (list[0] ? { src: POLICY_PICTURE[list[0].scope], alt: t('setup.cf.picture', { policies: policiesOf(list.slice(0, 1), t) }) } : undefined);
 
 /** Every permission the token needs, with which ones the link fills in: checked before Create token. */
 function PermissionTable() {
@@ -59,36 +68,34 @@ function PermissionTable() {
 }
 
 /**
- * Creating the app's Cloudflare token: the account, the template link, each row to add by hand, create, copy. The paste
- * field comes after it (TokenForm). `domain`: the domain the token must reach; null = any of the person's domains.
+ * Creating the app's Cloudflare token: one link (the builder with every row it can fill), then each row to add by
+ * hand with a picture of where, create, copy. The paste field comes after it (TokenForm). Which account holds the
+ * domain is checked on the domain step, before this one.
  */
-export function CloudflareTokenGuide({ domain }: { domain: string | null }) {
+export function CloudflareTokenGuide() {
   const { t } = useT();
   return (
     <StepGuide
       label={t('setup.cf.guide')}
       steps={[
-        {
-          text: domain ? t('setup.cf.step1', { domain }) : t('setup.cf.step1Any'),
-          fact: domain ? t('setup.cf.step1Listed', { domain }) : t('setup.cf.step1Path'),
-          link: { label: t('setup.cf.openHome'), url: ADD_DOMAIN_URL },
-        },
-        { text: t('setup.cf.step2'), fact: t('setup.cf.step2Fact', { name: TOKEN_NAME, n: PREFILLED }), link: { label: t('setup.cf.open'), url: tokenTemplateUrl(TOKEN_NAME) } },
+        { text: t('setup.cf.openStep'), fact: t('setup.cf.openFact', { name: TOKEN_NAME, n: PREFILLED }), link: { label: t('setup.cf.open'), url: tokenTemplateUrl(TOKEN_NAME) } },
         // The rows the link cannot fill, each as its own step: what to pick, in which policy, and what it costs to skip.
         ...(MANUAL_REQUIRED.length
           ? [{
               text: t('setup.cf.addRequired', { n: MANUAL_REQUIRED.length, list: permissionList(MANUAL_REQUIRED.map((p) => `${p.group} (${scopeLabel(p.scope, t)})`)) }),
-              fact: t('setup.cf.addRequiredFact', { scopes: scopesOf(MANUAL_REQUIRED, t) }),
+              fact: t('setup.cf.addRequiredFact', { policies: policiesOf(MANUAL_REQUIRED, t) }),
+              picture: pictureOf(MANUAL_REQUIRED, t),
             }]
           : []),
         ...(MANUAL_OPTIONAL.length
           ? [{
               text: t('setup.cf.addOptional', { n: MANUAL_OPTIONAL.length, list: optionalList(MANUAL_OPTIONAL, t) }),
-              fact: t('setup.cf.addOptionalFact', { scopes: scopesOf(MANUAL_OPTIONAL, t) }),
+              fact: t('setup.cf.addOptionalFact', { policies: policiesOf(MANUAL_OPTIONAL, t) }),
+              picture: pictureOf(MANUAL_OPTIONAL, t),
             }]
           : []),
-        { text: t('setup.cf.step3', { n: CLOUDFLARE_PERMISSIONS.length }), fact: t('setup.cf.step3Fact'), more: <PermissionTable /> },
-        { text: t('setup.cf.step4'), fact: t('setup.cf.step4Fact') },
+        { text: t('setup.cf.createStep', { n: CLOUDFLARE_PERMISSIONS.length }), fact: t('setup.cf.createFact'), more: <PermissionTable /> },
+        { text: t('setup.cf.pasteStep'), fact: t('setup.cf.pasteFact') },
       ]}
     />
   );

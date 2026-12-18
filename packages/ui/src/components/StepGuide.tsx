@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Check, Copy, ExternalLink } from 'lucide-react';
-import { Button, useToast } from './ui';
+import { Button, Dialog, useToast } from './ui';
 import { openExternal } from '../lib/api';
 import { useT } from '../lib/i18n';
 
@@ -17,8 +17,16 @@ export interface GuideStep {
   link?: { label: ReactNode; url: string | null };
   /** Values pasted elsewhere (a command, a URL, name servers): each shown with a copy button, named when several differ. */
   copy?: string | readonly (string | CopyItem)[];
+  /** A picture of the other site's screen with the spot to press marked: opens full size when selected. */
+  picture?: GuidePicture;
   /** Anything else this step shows (a table). */
   more?: ReactNode;
+}
+
+export interface GuidePicture {
+  src: string;
+  /** What the picture shows, for screen readers and as the full-size view's title. */
+  alt: string;
 }
 
 export interface CopyItem {
@@ -53,11 +61,28 @@ export function StepGuide({ steps, label, choices = false }: { steps: readonly G
                 </Button>
               </span>
             ) : null}
+            {s.picture ? <Picture {...s.picture} /> : null}
             {s.more}
           </div>
         </li>
       ))}
     </List>
+  );
+}
+
+/** The picture at the column's width; selecting it shows it at full size (the column shrinks small labels). */
+function Picture({ src, alt }: GuidePicture) {
+  const { t } = useT();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="block w-full cursor-zoom-in overflow-hidden rounded-control border border-border-default" aria-label={`${alt} · ${t('settings.picture.enlarge')}`} onClick={() => setOpen(true)}>
+        <img src={src} alt={alt} className="block w-full" />
+      </button>
+      <Dialog open={open} onClose={() => setOpen(false)} title={alt} size="lg">
+        <img src={src} alt="" className="block w-full rounded-control border border-border-default" />
+      </Dialog>
+    </>
   );
 }
 

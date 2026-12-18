@@ -169,7 +169,7 @@ export function TokenForm({ domain, onPassed, connectedNote, onDnsPending }: Tok
             label={t('setup.token.editSteps')}
             steps={[
               { text: t(result?.tokenKind === 'account' ? 'setup.token.editStep.openAccount' : 'setup.token.editStep.open'), link: { label: t('setup.run.editToken'), url: tokenListUrl(result?.tokenKind ?? null) } },
-              // How to add a row is on step 3 of the guide above, on the same screen.
+              // Where each policy's pencil is: the guide above, on the same screen, with its pictures.
               { text: t('setup.token.editStep.add') },
               { text: t('setup.token.editStep.save') },
               ...(r2Step ? [r2Step] : []),

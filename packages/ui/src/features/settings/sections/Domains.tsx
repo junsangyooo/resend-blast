@@ -220,7 +220,7 @@ export function DomainsSection() {
       >
         {/* The same steps as setup: the reasons that open this dialog (out of scope, no domain) need a new token. */}
         <div className="flex flex-col gap-section">
-          <CloudflareTokenGuide domain={tokenFor?.domain ?? null} />
+          <CloudflareTokenGuide />
           <TokenForm domain={null} onPassed={() => reload()} />
         </div>
       </Dialog>

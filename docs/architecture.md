@@ -83,9 +83,11 @@ Not deployed anywhere yet, so 0001 can still change; after the first release add
   (3,000/month included). Limits come from `GET /accounts/{a}/email/sending/limits`; the host refreshes them.
 - Email Routing: enabling adds and locks MX/SPF; existing rules are kept unless the person chooses to move them.
 - workers.dev blocks default library User-Agents: the host always sends `email-blast/<version>`.
-- The token template prefills 7 permissions (DNS at Edit, for the Resend records); Email Routing Rules is added by
-  hand, Email Sending and Email Routing Addresses are optional rows. The probe only reads, so a Read token where
-  Edit is needed passes it and fails on the first write, which the screen turns into token-edit steps.
+- The token template prefills 7 permissions as a Zone policy and an Account policy (DNS at Edit, for the Resend
+  records; the dashboard shows Edit as "Write", and so does the app). Email Routing Rules is added by hand to the
+  Zone policy, Email Sending and Email Routing Addresses are optional rows in the Account policy. The probe only
+  reads, so a Read token where Edit is needed passes it and fails on the first write, which the screen turns into
+  token-edit steps.
 
 ## Host automations (`packages/host/src/setup`)
 
@@ -111,7 +113,9 @@ Research notes with sources: Cloudflare REST, packaging, notifications/Resend (k
 (screens + hooks + copy), `lib/` (api clients, query hook, i18n core, format). Copy is ko/en per feature
 (`features/<feature>/copy.ts`), compact nouns, industry terms first, no 요/니다 endings.
 Every step a person takes on another site (Cloudflare, a registrar, BotFather, Discord, Resend, a terminal) is
-shown where it is needed with `components/StepGuide.tsx`: numbered steps, link buttons, copy buttons.
+shown where it is needed with `components/StepGuide.tsx`: numbered steps, link buttons, copy buttons, and a
+picture of the other site's screen with the spot to press marked (`features/<feature>/pictures/`, cropped so no
+account name, email or ID shows). One link per guide where the site allows it (the token template link).
 Every fetch shows data, empty, or failure with retry. Mail HTML renders only in a sandboxed srcdoc iframe
 without scripts, remote images only after the person allows them.
 

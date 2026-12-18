@@ -242,8 +242,8 @@ describe('SetupPage', () => {
     const ol = host.querySelector('ol[aria-label="Add the permissions"]')!;
     const steps = [...ol.querySelectorAll(':scope > li')];
     expect(steps.map((li) => li.querySelector('div > span')?.textContent)).toEqual([
-      "In My Profile › API Tokens, edit this app's token",
-      'Add the permissions above',
+      "In the API tokens list, edit this app's token (for example, Email Blast)",
+      'Use the pencil on Zone policy or Account policy to add the permissions above with Write',
       'Save: the token value stays the same',
       'Check again with the same token',
     ]);
@@ -294,7 +294,7 @@ describe('SetupPage', () => {
     await click(button(host, 'Start setup')!);
     await flush();
     await flush();
-    expect(host.textContent).toContain('Missing Cloudflare permission · Workers R2 Storage Edit');
+    expect(host.textContent).toContain('Missing Cloudflare permission · Workers R2 Storage Write');
     expect(button(host, 'Try again')).toBeDefined();
     // Retry re-runs provisioning; the token page opens in the browser.
     const opened = vi.spyOn(window, 'open').mockReturnValue(null);
@@ -323,51 +323,52 @@ describe('connection guides in setup', () => {
     });
   };
 
-  it('Cloudflare step: the token link, and how to add a permission row the link cannot fill', async () => {
+  it('Cloudflare step: one link, then each row the link cannot fill with a picture of where to add it', async () => {
     fakeHost({ step: 2, domain: 'example.com', accountId: null, zoneId: null, completed: [1], provisioned: [] });
     const host = await open();
     const steps = guide(host, 'Create a Cloudflare token');
     expect(steps.map((s) => s.text)).toEqual([
-      'Find the account with example.com',
       'Open the token page',
       'Add the required permission: Email Routing Rules (Zone)',
       'Add the optional permissions: Email Sending (Cloudflare sending), Email Routing Addresses (forwarding copies)',
       'Check the 10 permissions, then create the token',
       'Copy the token and paste it below',
     ]);
-    // Cloudflare's own labels as its docs name them, and the link lands on that page.
-    expect(steps[0].all).toContain('Cloudflare › Domains');
-    expect(steps[0].buttons).toEqual(['Open Domains']);
-    expect(steps[1].buttons).toEqual(['Open in Cloudflare']);
-    expect(steps[0].all).toContain('Cloudflare › Domains lists example.com');
-    expect(steps[1].all).toContain('Token name Email Blast · 7 permissions filled in');
-    expect(steps[2].all).toContain('In the Zone policy, pick the permission, then Edit. The check fails without it.');
-    expect(steps[3].all).toContain('In the Account policy, pick the permission, then Edit. Receiving works without them');
-    expect(steps[4].all).toContain('Continue to summary › Create token');
-    expect(steps[5].all).toContain('Cloudflare shows the token only once.');
+    // One page to open; the domain's account is checked on the step before.
+    expect(steps.flatMap((s) => s.buttons.filter((b) => b === 'Open in Cloudflare'))).toEqual(['Open in Cloudflare']);
+    expect(host.textContent).not.toContain('Open Domains');
+    expect(steps[0].all).toContain('Token name Email Blast · 7 permissions filled in under Zone policy and Account policy');
+    expect(steps[1].all).toContain('Use the pencil on Zone policy to add it with Write. The check fails without it.');
+    expect(steps[2].all).toContain('Use the pencil on Account policy to add them with Write. Receiving works without them');
+    expect(steps[3].all).toContain('Continue to summary › Create token');
+    expect(steps[4].all).toContain('Cloudflare shows the token only once.');
+    // A picture for each row to add: the policy whose pencil is marked.
+    const ol = host.querySelector('ol[aria-label="Create a Cloudflare token"]')!;
+    const pictures = [...ol.querySelectorAll(':scope > li')].map((li) => li.querySelector('img')?.getAttribute('alt') ?? null);
+    expect(pictures).toEqual([null, 'Where the pencil on Zone policy is', 'Where the pencil on Account policy is', null, null]);
+    await click(host.querySelector<HTMLButtonElement>('button[aria-label="Where the pencil on Zone policy is · View full size"]')!);
+    expect(document.querySelector('dialog')?.textContent).toContain('Where the pencil on Zone policy is');
     const open_ = vi.fn();
     vi.stubGlobal('open', open_);
-    await click(button(host, 'Open Domains')!);
-    expect(open_.mock.calls[0][0]).toBe('https://dash.cloudflare.com/?to=/:account/domains/overview');
     await click(button(host, 'Open in Cloudflare')!);
-    expect(String(open_.mock.calls[1][0])).toMatch(/^https:\/\/dash\.cloudflare\.com\/profile\/api-tokens\?/);
+    expect(String(open_.mock.calls[0][0])).toMatch(/^https:\/\/dash\.cloudflare\.com\/profile\/api-tokens\?/);
   });
 
-  it('Cloudflare labels stay in English on the Korean screen too: menu path, scope and level', async () => {
+  it('Cloudflare labels stay in English on the Korean screen too: policy, level and buttons, as the dashboard shows them', async () => {
     localStorage.setItem('eb.lang', 'ko');
     fakeHost({ step: 2, domain: 'example.com', accountId: null, zoneId: null, completed: [1], provisioned: [] });
     const host = await open();
     const steps = guide(host, 'Cloudflare 토큰 생성 순서');
-    expect(steps[0].all).toContain('Cloudflare › Domains');
-    expect(steps[0].buttons).toEqual(['Domains 열기']);
-    expect(steps[2].text).toBe('필수 권한 1개 추가 · Email Routing Rules (Zone)');
-    expect(steps[2].all).toContain('Zone 정책에서 권한 선택 › Edit · 없으면 연결 확인 실패');
-    expect(steps[3].text).toBe('선택 권한 2개 추가 · Email Sending (Cloudflare 발송), Email Routing Addresses (복사본 전달)');
-    expect(steps[3].all).toContain('Account 정책에서 권한 선택 › Edit');
-    expect(steps[4].all).toContain('Continue to summary › Create token');
+    expect(steps[0].buttons).toEqual(['Cloudflare에서 열기']);
+    expect(steps[0].all).toContain('토큰 이름 Email Blast · Zone policy·Account policy에 권한 7개 자동 입력');
+    expect(steps[1].text).toBe('필수 권한 1개 추가 · Email Routing Rules (Zone)');
+    expect(steps[1].all).toContain('Zone policy 연필 버튼에서 추가 · Write · 없으면 연결 확인 실패');
+    expect(steps[2].text).toBe('선택 권한 2개 추가 · Email Sending (Cloudflare 발송), Email Routing Addresses (복사본 전달)');
+    expect(steps[2].all).toContain('Account policy 연필 버튼에서 추가 · Write');
+    expect(steps[3].all).toContain('Continue to summary › Create token');
     const rows = [...host.querySelectorAll('table tr')].map((tr) => [...tr.querySelectorAll('td')].slice(0, 3).map((td) => td.textContent));
-    expect(rows).toContainEqual(['Zone', 'Email Routing Rules', 'Edit']);
-    expect(host.textContent).not.toMatch(/계정 홈|도메인 목록|영역/);
+    expect(rows).toContainEqual(['Zone', 'Email Routing Rules', 'Write']);
+    expect(host.textContent).not.toMatch(/계정 홈|도메인 목록|영역|Edit/);
   });
 
   it('permission lists use one separator: a comma between names, in both languages', async () => {
@@ -394,7 +395,7 @@ describe('connection guides in setup', () => {
     await typeToken(host);
     await click(button(host, '연결 확인')!);
     await flush();
-    expect(host.querySelector('[role="alert"]')!.textContent).toContain('권한 부족 2개 · Email Routing Rules Edit, Workers Scripts Edit');
+    expect(host.querySelector('[role="alert"]')!.textContent).toContain('권한 부족 2개 · Email Routing Rules Write, Workers Scripts Write');
     // An account token is edited where account tokens are listed.
     const ol = host.querySelector('ol[aria-label="권한 추가 순서"]')!;
     expect(ol.querySelector(':scope > li div > span')!.textContent).toBe('Manage account › Account API tokens에서 이 앱 토큰 편집');
@@ -463,12 +464,12 @@ describe('connection guides in setup', () => {
     expect(guide(host, 'Change name servers')[1].copies).toEqual(['ana.ns.cloudflare.com', 'bob.ns.cloudflare.com']);
   });
 
-  it('domain step: the prerequisite says where a domain not on Cloudflare is added', async () => {
+  it('domain step: the prerequisite links to Cloudflare to check the domain is there (the token step does not ask again)', async () => {
     fakeHost({ step: 1, domain: '', accountId: null, zoneId: null, completed: [], provisioned: [] });
     const host = await open();
     const item = [...host.querySelectorAll('li')].find((li) => li.textContent?.startsWith('A domain that uses Cloudflare DNS'))!;
     const opened = vi.spyOn(window, 'open').mockReturnValue(null);
-    await click([...item.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Add one to Cloudflare')!);
+    await click([...item.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Check in Cloudflare')!);
     expect(opened).toHaveBeenCalledWith('https://dash.cloudflare.com/?to=/:account/domains/overview', '_blank', 'noopener');
   });
 });

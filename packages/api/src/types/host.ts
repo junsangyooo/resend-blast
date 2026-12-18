@@ -28,7 +28,10 @@ export interface AppConfig {
 
 // ── Setup ────────────────────────────────────────────────────────────────
 
-/** A Cloudflare API token permission, named as in the dashboard's token builder ("Workers Scripts" · "Edit"). */
+/**
+ * A Cloudflare API token permission, named as in the dashboard's token builder ("Workers Scripts"). `Edit` is the
+ * template link's and the API's word; the builder shows it as "Write", and so does the app (setup.permission.edit).
+ */
 export interface CloudflarePermission {
   group: CloudflarePermissionGroup;
   level: 'Read' | 'Edit';

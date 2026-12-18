@@ -233,13 +233,13 @@ describe('DomainsSection', () => {
     expect(sent.find((r) => r.path === '/host/domains/z3/add')?.body).toEqual({ catchAllCopy: true, sending: false });
   });
 
-  it('token change: the same steps as setup (link, rows to add, paste); from a row out of the token scope it names that domain', async () => {
+  it('token change: the same steps as setup (one link, rows to add, paste), from the header and from a row out of the token scope', async () => {
     const outside: DomainOption = { zoneId: null, name: 'shop.example', state: 'out_of_scope' };
     const stepsOf = (label: string) => [...document.querySelectorAll(`dialog ol[aria-label="${label}"] > li`)];
     const textOf = (li: Element) => li.querySelector('div > span')?.textContent;
-    for (const [lang, title, guide, any, named] of [
-      ['en', 'Change Cloudflare token', 'Create a Cloudflare token', 'Find the account with your domains', 'Find the account with shop.example'],
-      ['ko', 'Cloudflare 토큰 변경', 'Cloudflare 토큰 생성 순서', '도메인이 있는 계정 확인', 'shop.example 있는 계정 확인'],
+    for (const [lang, title, guide, first, open_] of [
+      ['en', 'Change Cloudflare token', 'Create a Cloudflare token', 'Open the token page', 'Open in Cloudflare'],
+      ['ko', 'Cloudflare 토큰 변경', 'Cloudflare 토큰 생성 순서', '토큰 생성 화면 열기', 'Cloudflare에서 열기'],
     ] as const) {
       localStorage.setItem('eb.lang', lang);
       fakeHost({ options: [...OPTIONS, outside] });
@@ -247,18 +247,18 @@ describe('DomainsSection', () => {
       await click(button(host.querySelector('header') ?? host, title)!);
       await flush();
       const steps = stepsOf(guide);
-      expect(steps).toHaveLength(6);
-      expect(textOf(steps[0])).toBe(any);
-      expect([...steps[0].querySelectorAll('button')].map((b) => b.textContent?.trim())).toEqual([lang === 'en' ? 'Open Domains' : 'Domains 열기']);
-      expect([...steps[1].querySelectorAll('button')].map((b) => b.textContent?.trim())).toEqual([lang === 'en' ? 'Open in Cloudflare' : 'Cloudflare에서 열기']);
-      expect(steps[2].textContent).toContain(lang === 'en' ? 'Add the required permission: Email Routing Rules (Zone)' : '필수 권한 1개 추가 · Email Routing Rules (Zone)');
+      expect(steps).toHaveLength(5);
+      expect(textOf(steps[0])).toBe(first);
+      expect(steps.flatMap((li) => [...li.querySelectorAll('button')].map((b) => b.textContent?.trim()).filter((b) => b === open_))).toEqual([open_]);
+      expect(steps[1].textContent).toContain(lang === 'en' ? 'Add the required permission: Email Routing Rules (Zone)' : '필수 권한 1개 추가 · Email Routing Rules (Zone)');
+      expect(steps[1].querySelector('img')).not.toBeNull();
       expect(document.querySelector('dialog input[type="password"]')).not.toBeNull();
       await click(button(document.querySelector('dialog')!, lang === 'en' ? 'Close' : '닫기')!);
       await flush();
       const row = [...host.querySelectorAll('ul > li')].find((li) => li.textContent?.includes('shop.example'))!;
       await click(button(row, title)!);
       await flush();
-      expect(textOf(stepsOf(guide)[0])).toBe(named);
+      expect(textOf(stepsOf(guide)[0])).toBe(first);
       document.body.innerHTML = '';
       vi.unstubAllGlobals();
     }

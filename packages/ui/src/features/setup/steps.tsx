@@ -28,7 +28,7 @@ export function DomainStep({ value, onChange, tried, locked }: { value: string; 
             <span className="inline-flex flex-wrap items-center gap-x-inline">
               {t('setup.domain.needDns')}
               <button type="button" className="inline-flex items-center gap-tight font-medium text-accent-hover hover:underline" onClick={() => openExternal(ADD_DOMAIN_URL)}>
-                {t('setup.domain.addOnCloudflare')}
+                {t('setup.domain.checkOnCloudflare')}
                 <ExternalLink size={12} aria-hidden />
               </button>
             </span>
@@ -52,7 +52,7 @@ export function CloudflareStep({ state, onPassed, onDnsPending }: { state: Wizar
   const saved = state.accountId && state.zoneId ? t('setup.token.saved', { domain }) : null;
   return (
     <div className="flex flex-col gap-section">
-      <CloudflareTokenGuide domain={domain} />
+      <CloudflareTokenGuide />
       <TokenForm domain={state.domain} onPassed={onPassed} onDnsPending={onDnsPending} connectedNote={saved} />
     </div>
   );
