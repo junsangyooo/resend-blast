@@ -239,7 +239,7 @@ describe('DomainsSection', () => {
     const textOf = (li: Element) => li.querySelector('div > span')?.textContent;
     for (const [lang, title, guide, any, named] of [
       ['en', 'Change Cloudflare token', 'Create a Cloudflare token', 'Find the account with your domains', 'Find the account with shop.example'],
-      ['ko', 'Cloudflare 토큰 변경', 'Cloudflare 토큰 생성 순서', '도메인이 있는 계정 확인', 'shop.example 계정 확인'],
+      ['ko', 'Cloudflare 토큰 변경', 'Cloudflare 토큰 생성 순서', '도메인이 있는 계정 확인', 'shop.example 있는 계정 확인'],
     ] as const) {
       localStorage.setItem('eb.lang', lang);
       fakeHost({ options: [...OPTIONS, outside] });
@@ -247,11 +247,11 @@ describe('DomainsSection', () => {
       await click(button(host.querySelector('header') ?? host, title)!);
       await flush();
       const steps = stepsOf(guide);
-      expect(steps).toHaveLength(4);
+      expect(steps).toHaveLength(6);
       expect(textOf(steps[0])).toBe(any);
       expect([...steps[0].querySelectorAll('button')].map((b) => b.textContent?.trim())).toEqual([lang === 'en' ? 'Open Domains' : 'Domains 열기']);
       expect([...steps[1].querySelectorAll('button')].map((b) => b.textContent?.trim())).toEqual([lang === 'en' ? 'Open in Cloudflare' : 'Cloudflare에서 열기']);
-      expect(steps[2].textContent).toContain(lang === 'en' ? 'Add 1 permission yourself: Email Routing Rules (Zone)' : '직접 추가 권한 1개 · Email Routing Rules (Zone)');
+      expect(steps[2].textContent).toContain(lang === 'en' ? 'Add the required permission: Email Routing Rules (Zone)' : '필수 권한 1개 추가 · Email Routing Rules (Zone)');
       expect(document.querySelector('dialog input[type="password"]')).not.toBeNull();
       await click(button(document.querySelector('dialog')!, lang === 'en' ? 'Close' : '닫기')!);
       await flush();

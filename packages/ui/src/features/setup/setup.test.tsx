@@ -226,9 +226,9 @@ describe('SetupPage', () => {
     const token: TokenCheck = { ok: false, problem: 'cf_permission', tokenKind: 'user', missing: [{ scope: 'zone', group: 'Email Routing Rules', level: 'Edit', use: 'receiving' }], accounts: [], accountId: 'acc1', zoneId: 'z1', zones: [], r2Enabled: true, r2Url: null };
     fakeHost({ step: 2, domain: 'example.com', accountId: null, zoneId: null, completed: [1], provisioned: [] }, [], { token });
     const host = await open();
-    // The always-visible line names only what setup needs; the others say which feature they are for.
-    expect(host.textContent).toContain('Add 1 permission yourself: Email Routing Rules (Zone)');
-    expect(host.textContent).toContain('Optional: Email Sending (Cloudflare sending), Email Routing Addresses (forwarding copies). Receiving works without them.');
+    // The required step names only what setup needs; the optional one says which feature each is for.
+    expect(host.textContent).toContain('Add the required permission: Email Routing Rules (Zone)');
+    expect(host.textContent).toContain('Add the optional permissions: Email Sending (Cloudflare sending), Email Routing Addresses (forwarding copies)');
     const input = host.querySelector<HTMLInputElement>('input[type="password"]')!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'cfut_' + 'a'.repeat(40));
@@ -330,15 +330,21 @@ describe('connection guides in setup', () => {
     expect(steps.map((s) => s.text)).toEqual([
       'Find the account with example.com',
       'Open the token page',
-      'Check the permissions, then create the token',
+      'Add the required permission: Email Routing Rules (Zone)',
+      'Add the optional permissions: Email Sending (Cloudflare sending), Email Routing Addresses (forwarding copies)',
+      'Check the 10 permissions, then create the token',
       'Copy the token and paste it below',
     ]);
     // Cloudflare's own labels as its docs name them, and the link lands on that page.
     expect(steps[0].all).toContain('Cloudflare › Domains');
     expect(steps[0].buttons).toEqual(['Open Domains']);
     expect(steps[1].buttons).toEqual(['Open in Cloudflare']);
-    expect(steps[2].all).toContain('To add one: in the policy of its scope (Account or Zone), pick the permission, then Edit');
-    expect(steps[2].all).toContain('Add 1 permission yourself: Email Routing Rules (Zone)');
+    expect(steps[0].all).toContain('Cloudflare › Domains lists example.com');
+    expect(steps[1].all).toContain('Token name Email Blast · 7 permissions filled in');
+    expect(steps[2].all).toContain('In the Zone policy, pick the permission, then Edit. The check fails without it.');
+    expect(steps[3].all).toContain('In the Account policy, pick the permission, then Edit. Receiving works without them');
+    expect(steps[4].all).toContain('Continue to summary › Create token');
+    expect(steps[5].all).toContain('Cloudflare shows the token only once.');
     const open_ = vi.fn();
     vi.stubGlobal('open', open_);
     await click(button(host, 'Open Domains')!);
@@ -354,8 +360,11 @@ describe('connection guides in setup', () => {
     const steps = guide(host, 'Cloudflare 토큰 생성 순서');
     expect(steps[0].all).toContain('Cloudflare › Domains');
     expect(steps[0].buttons).toEqual(['Domains 열기']);
-    expect(steps[2].all).toContain('추가 방법: 같은 범위(Account·Zone) 정책에서 권한 선택 › Edit');
-    expect(steps[2].all).toContain('직접 추가 권한 1개 · Email Routing Rules (Zone)');
+    expect(steps[2].text).toBe('필수 권한 1개 추가 · Email Routing Rules (Zone)');
+    expect(steps[2].all).toContain('Zone 정책에서 권한 선택 › Edit · 없으면 연결 확인 실패');
+    expect(steps[3].text).toBe('선택 권한 2개 추가 · Email Sending (Cloudflare 발송), Email Routing Addresses (복사본 전달)');
+    expect(steps[3].all).toContain('Account 정책에서 권한 선택 › Edit');
+    expect(steps[4].all).toContain('Continue to summary › Create token');
     const rows = [...host.querySelectorAll('table tr')].map((tr) => [...tr.querySelectorAll('td')].slice(0, 3).map((td) => td.textContent));
     expect(rows).toContainEqual(['Zone', 'Email Routing Rules', 'Edit']);
     expect(host.textContent).not.toMatch(/계정 홈|도메인 목록|영역/);
@@ -380,8 +389,8 @@ describe('connection guides in setup', () => {
     localStorage.setItem('eb.lang', 'ko');
     fakeHost({ step: 2, domain: 'example.com', accountId: null, zoneId: null, completed: [1], provisioned: [] }, [], { token });
     const host = await open();
-    // The optional list (always visible) and the missing list (after the check) read alike.
-    expect(host.textContent).toContain('선택 권한 · Email Sending (Cloudflare 발송), Email Routing Addresses (복사본 전달) · 없어도 수신 설정 가능');
+    // The optional step (always visible) and the missing list (after the check) read alike.
+    expect(host.textContent).toContain('선택 권한 2개 추가 · Email Sending (Cloudflare 발송), Email Routing Addresses (복사본 전달)');
     await typeToken(host);
     await click(button(host, '연결 확인')!);
     await flush();

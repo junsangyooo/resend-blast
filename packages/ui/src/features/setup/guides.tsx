@@ -1,10 +1,9 @@
 import type { ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
-import { CLOUDFLARE_PERMISSIONS } from '@email-blast/api';
+import { CLOUDFLARE_PERMISSIONS, type CloudflarePermission } from '@email-blast/api';
 import { StepGuide } from '../../components/StepGuide';
 import { Badge } from '../../components/ui';
 import { useT } from '../../lib/i18n';
-import { StatusLine } from '../settings/parts';
 import { ADD_DOMAIN_URL, USE_KEY, inTemplate, levelKey, optionalList, permissionList, tokenTemplateUrl } from './wizard';
 
 /*
@@ -18,49 +17,49 @@ export const MANUAL_PERMISSIONS = CLOUDFLARE_PERMISSIONS.filter((p) => !inTempla
 /** Of those, the ones setup needs (the check fails without them); the rest are for one feature each. */
 export const MANUAL_REQUIRED = MANUAL_PERMISSIONS.filter((p) => p.use === 'receiving');
 const MANUAL_OPTIONAL = MANUAL_PERMISSIONS.filter((p) => p.use !== 'receiving');
+const PREFILLED = CLOUDFLARE_PERMISSIONS.length - MANUAL_PERMISSIONS.length;
+const TOKEN_NAME = 'Email Blast';
 
-function Permissions() {
+type T = ReturnType<typeof useT>['t'];
+const scopeLabel = (s: string, t: T) => (s === 'account' ? t('setup.permission.account') : t('setup.permission.zone'));
+/** The policies a list of permissions goes in, as Cloudflare's builder names them (Account, Zone). */
+const scopesOf = (list: readonly CloudflarePermission[], t: T) => [...new Set(list.map((p) => scopeLabel(p.scope, t)))].join('·');
+
+/** Every permission the token needs, with which ones the link fills in: checked before Create token. */
+function PermissionTable() {
   const { t } = useT();
-  const scope = (s: string) => (s === 'account' ? t('setup.permission.account') : t('setup.permission.zone'));
   return (
-    <>
-      {/* Always visible: missing a required one fails the check, and a new token from the link would too. */}
-      {MANUAL_REQUIRED.length ? (
-        <StatusLine tone="warning">{t('setup.cf.manualFact', { n: MANUAL_REQUIRED.length, list: permissionList(MANUAL_REQUIRED.map((p) => `${p.group} (${scope(p.scope)})`)) })}</StatusLine>
-      ) : null}
-      {MANUAL_OPTIONAL.length ? <StatusLine tone="muted">{t('setup.cf.optionalFact', { list: optionalList(MANUAL_OPTIONAL, t) })}</StatusLine> : null}
-      <details className="group rounded-control text-body-sm">
-        <summary className="flex cursor-pointer list-none items-center gap-tight text-label font-medium text-accent-hover">
-          <ChevronRight size={14} className="transition-transform group-open:rotate-90" aria-hidden />
-          {t('setup.cf.permissions', { n: CLOUDFLARE_PERMISSIONS.length })}
-        </summary>
-        <table className="mt-inline w-full border-collapse text-caption">
-          <tbody>
-            {CLOUDFLARE_PERMISSIONS.map((p) => (
-              <tr key={p.group} className="border-b border-border-default last:border-b-0">
-                <td className="py-tight pr-control">{scope(p.scope)}</td>
-                <td className="py-tight pr-control font-medium">{p.group}</td>
-                <td className="py-tight pr-control">{t(levelKey(p.level))}</td>
-                <td className="py-tight text-right">
-                  {inTemplate(p) ? (
-                    <span className="text-text-muted">{t('setup.cf.prefilled')}</span>
-                  ) : p.use === 'receiving' ? (
-                    <Badge tone="warning">{t('setup.cf.manual')}</Badge>
-                  ) : (
-                    <Badge>{`${t('setup.cf.optional')} · ${t(USE_KEY[p.use])}`}</Badge>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </details>
-    </>
+    <details className="group rounded-control text-body-sm">
+      <summary className="flex cursor-pointer list-none items-center gap-tight text-label font-medium text-accent-hover">
+        <ChevronRight size={14} className="transition-transform group-open:rotate-90" aria-hidden />
+        {t('setup.cf.permissions', { n: CLOUDFLARE_PERMISSIONS.length })}
+      </summary>
+      <table className="mt-inline w-full border-collapse text-caption">
+        <tbody>
+          {CLOUDFLARE_PERMISSIONS.map((p) => (
+            <tr key={p.group} className="border-b border-border-default last:border-b-0">
+              <td className="py-tight pr-control">{scopeLabel(p.scope, t)}</td>
+              <td className="py-tight pr-control font-medium">{p.group}</td>
+              <td className="py-tight pr-control">{t(levelKey(p.level))}</td>
+              <td className="py-tight text-right">
+                {inTemplate(p) ? (
+                  <span className="text-text-muted">{t('setup.cf.prefilled')}</span>
+                ) : p.use === 'receiving' ? (
+                  <Badge tone="warning">{t('setup.cf.manual')}</Badge>
+                ) : (
+                  <Badge>{`${t('setup.cf.optional')} · ${t(USE_KEY[p.use])}`}</Badge>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </details>
   );
 }
 
 /**
- * Creating the app's Cloudflare token: the account, the template link, the rows to add by hand, copy. The paste
+ * Creating the app's Cloudflare token: the account, the template link, each row to add by hand, create, copy. The paste
  * field comes after it (TokenForm). `domain`: the domain the token must reach; null = any of the person's domains.
  */
 export function CloudflareTokenGuide({ domain }: { domain: string | null }) {
@@ -69,16 +68,27 @@ export function CloudflareTokenGuide({ domain }: { domain: string | null }) {
     <StepGuide
       label={t('setup.cf.guide')}
       steps={[
-        { text: domain ? t('setup.cf.step1', { domain }) : t('setup.cf.step1Any'), fact: t('setup.cf.step1Path'), link: { label: t('setup.cf.openHome'), url: ADD_DOMAIN_URL } },
-        { text: t('setup.cf.step2'), link: { label: t('setup.cf.open'), url: tokenTemplateUrl() } },
         {
-          // The count and names are on the warning line below: the step itself says only what to do.
-          text: t('setup.cf.step3'),
-          // How to add a row the template link could not fill (required or optional).
-          fact: MANUAL_PERMISSIONS.length ? t('setup.cf.addHow') : undefined,
-          more: <Permissions />,
+          text: domain ? t('setup.cf.step1', { domain }) : t('setup.cf.step1Any'),
+          fact: domain ? t('setup.cf.step1Listed', { domain }) : t('setup.cf.step1Path'),
+          link: { label: t('setup.cf.openHome'), url: ADD_DOMAIN_URL },
         },
-        { text: t('setup.cf.step4') },
+        { text: t('setup.cf.step2'), fact: t('setup.cf.step2Fact', { name: TOKEN_NAME, n: PREFILLED }), link: { label: t('setup.cf.open'), url: tokenTemplateUrl(TOKEN_NAME) } },
+        // The rows the link cannot fill, each as its own step: what to pick, in which policy, and what it costs to skip.
+        ...(MANUAL_REQUIRED.length
+          ? [{
+              text: t('setup.cf.addRequired', { n: MANUAL_REQUIRED.length, list: permissionList(MANUAL_REQUIRED.map((p) => `${p.group} (${scopeLabel(p.scope, t)})`)) }),
+              fact: t('setup.cf.addRequiredFact', { scopes: scopesOf(MANUAL_REQUIRED, t) }),
+            }]
+          : []),
+        ...(MANUAL_OPTIONAL.length
+          ? [{
+              text: t('setup.cf.addOptional', { n: MANUAL_OPTIONAL.length, list: optionalList(MANUAL_OPTIONAL, t) }),
+              fact: t('setup.cf.addOptionalFact', { scopes: scopesOf(MANUAL_OPTIONAL, t) }),
+            }]
+          : []),
+        { text: t('setup.cf.step3', { n: CLOUDFLARE_PERMISSIONS.length }), fact: t('setup.cf.step3Fact'), more: <PermissionTable /> },
+        { text: t('setup.cf.step4'), fact: t('setup.cf.step4Fact') },
       ]}
     />
   );
