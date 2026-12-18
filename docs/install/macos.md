@@ -20,10 +20,11 @@ pnpm install
 pnpm release:mac
 ```
 
-Output in `release/macos/`: both DMGs, plus the unpacked apps (`mac-arm64/`, `mac/`). Check a build:
+Output in `release/macos/`: the two DMGs only (the unpacked apps are removed, so Spotlight does not list
+extra copies of the app). Check a build from the mounted DMG:
 
 ```sh
-codesign -dv "release/macos/mac-arm64/Email Blast.app"      # Signature=adhoc
+codesign -dv "/Volumes/Email Blast <version>-arm64/Email Blast.app"      # Signature=adhoc
 ```
 
 The version is the root `package.json` `"version"`.

@@ -13,8 +13,8 @@ pnpm install
 pnpm release:win
 ```
 
-Output: `release/windows/email-blast-<version>-win-setup.exe` (about 220 MB: both architectures), plus the
-unpacked apps (`win-unpacked/`, `win-arm64-unpacked/`). Building on a Mac needs neither Wine nor Rosetta:
+Output: `release/windows/email-blast-<version>-win-setup.exe` (about 220 MB: both architectures) and nothing
+else (the unpacked apps are removed). Building on a Mac needs neither Wine nor Rosetta:
 electron-builder 26 edits the executable resources in JavaScript, and the NSIS 3.12 toolset it downloads
 has native macOS binaries. No certificate is configured, so signing is skipped.
 

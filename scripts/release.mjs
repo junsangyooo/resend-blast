@@ -39,6 +39,9 @@ async function packDesktop(os) {
       directories: { output: out },
     },
   });
+  // Keep only the installers: the unpacked apps electron-builder leaves beside them (mac/, mac-arm64/, win-unpacked/)
+  // would show up in Spotlight and the Start menu search as extra copies of the app.
+  for (const f of readdirSync(out)) if (!f.endsWith(ext)) rmSync(path.join(out, f), { recursive: true, force: true });
   console.log(`\n${os}:`);
   report(out, ext);
 }
